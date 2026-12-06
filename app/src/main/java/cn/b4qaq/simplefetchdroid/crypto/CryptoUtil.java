@@ -1,10 +1,12 @@
 package cn.b4qaq.simplefetchdroid.crypto;
 
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.zip.CRC32;
 import javax.crypto.Cipher;
 import javax.crypto.Mac;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
-import java.security.SecureRandom;
 
 /**
  * 小米 V5 协议加密原语。
@@ -51,6 +53,22 @@ public final class CryptoUtil {
         System.arraycopy(a, 0, out, 0, a.length);
         System.arraycopy(b, 0, out, a.length, b.length);
         return out;
+    }
+
+    /** MD5（16 字节），用于 MassPacket 的文件指纹（文档 §6.2）。 */
+    public static byte[] md5(byte[] data) {
+        try {
+            return MessageDigest.getInstance("MD5").digest(data);
+        } catch (Exception e) {
+            throw new RuntimeException("md5 failed", e);
+        }
+    }
+
+    /** CRC-32（文档 §6.2 MassPacket 完整性校验）。 */
+    public static long crc32(byte[] data) {
+        CRC32 c = new CRC32();
+        c.update(data, 0, data.length);
+        return c.getValue();
     }
 
     public static byte[] hmacSha256(byte[] key, byte[] data) {

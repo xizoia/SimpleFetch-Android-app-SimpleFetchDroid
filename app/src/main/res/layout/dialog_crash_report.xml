@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 闪退提醒弹窗：上次运行异常退出时显示，标题 / 小字 / 可能闪退原因 / 三个操作按钮 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/dlg_crash_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/md3_dialog_surface"
+    android:elevation="6dp"
+    android:paddingStart="22dp"
+    android:paddingEnd="22dp"
+    android:paddingTop="22dp"
+    android:paddingBottom="18dp">
+
+    <!-- 标题 -->
+    <TextView
+        android:id="@+id/dlg_crash_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/crash_report_title"
+        android:textColor="@color/md_on_surface"
+        android:textSize="19sp"
+        android:textStyle="bold"
+        android:fontFamily="sans-serif-medium" />
+
+    <!-- 小字提示 -->
+    <TextView
+        android:id="@+id/dlg_crash_msg"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:text="@string/crash_report_msg"
+        android:textColor="@color/md_on_surface_variant"
+        android:textSize="13sp"
+        android:lineSpacingExtra="3dp" />
+
+    <!-- 可能闪退原因（标题 + 具体摘要，可滚动，文字可选中复制） -->
+    <TextView
+        android:id="@+id/dlg_crash_reason_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:text="@string/crash_report_reason_title"
+        android:textColor="@color/md_on_surface"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:fillViewport="false">
+
+        <TextView
+            android:id="@+id/dlg_crash_reason"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/md_on_surface_variant"
+            android:textSize="12sp"
+            android:lineSpacingExtra="3dp"
+            android:textIsSelectable="true" />
+    </ScrollView>
+
+    <!-- 操作按钮：竖排全宽 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:orientation="vertical">
+
+        <Button
+            android:id="@+id/dlg_crash_share"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="@drawable/btn_filled"
+            android:textColor="@color/md_on_primary"
+            android:textSize="14sp"
+            android:textAllCaps="false"
+            android:text="@string/crash_report_btn_share" />
+
+        <Button
+            android:id="@+id/dlg_crash_view"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="4dp"
+            android:background="?android:attr/selectableItemBackground"
+            android:textColor="@color/md_on_surface_variant"
+            android:textSize="14sp"
+            android:textAllCaps="false"
+            android:text="@string/crash_report_btn_view" />
+
+        <Button
+            android:id="@+id/dlg_crash_ignore"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="2dp"
+            android:background="?android:attr/selectableItemBackground"
+            android:textColor="@color/md_on_surface_variant"
+            android:textSize="14sp"
+            android:textAllCaps="false"
+            android:text="@string/crash_report_btn_ignore" />
+    </LinearLayout>
+</LinearLayout>

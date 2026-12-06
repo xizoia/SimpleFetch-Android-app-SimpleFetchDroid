@@ -1,28 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true">
+
+    <!-- ============ Tab 内容容器：首页 / 请求&日志 在此水平滑动切换，底栏在容器外 ============ -->
+    <FrameLayout
+        android:id="@+id/tab_content_host"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
 
     <!-- ============ 主内容（图1 首页） ============ -->
-    <ScrollView
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:fillViewport="true">
+        <ScrollView
+            android:id="@+id/main_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fillViewport="true">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="20dp">
+            android:paddingStart="20dp"
+            android:paddingTop="20dp"
+            android:paddingEnd="20dp"
+            android:paddingBottom="108dp">
 
-            <!-- 标题栏：应用名 + 关于 -->
+            <!-- 标题栏：应用名 + 设备日志（「设置」仅由底部 Tab 栏进入） -->
             <LinearLayout
+                android:id="@+id/top_bar"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:gravity="center_vertical">
 
                 <TextView
+                    android:id="@+id/title_app"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -30,13 +44,20 @@
                     style="@style/Text.SFD.Headline" />
 
                 <Button
-                    android:id="@+id/btn_about"
+                    android:id="@+id/btn_install"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:minWidth="56dp"
-                    android:minHeight="36dp"
-                    android:text="@string/about"
+                    android:minWidth="0dp"
+                    android:layout_marginEnd="8dp"
+                    android:text="@string/install_title_short"
+                    style="@style/Widget.SFD.Button.Outlined" />
+
+                <Button
+                    android:id="@+id/btn_logs"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:text="@string/nav_device_logs"
                     style="@style/Widget.SFD.Button.Outlined" />
             </LinearLayout>
 
@@ -63,14 +84,14 @@
                 android:textColor="@color/md_primary"
                 android:textSize="14sp" />
 
-            <TextView
-                android:id="@+id/stats"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="总请求 0 · 成功 0 · 失败 0"
-                android:textColor="@color/md_on_surface_variant"
-                android:textSize="12sp" />
+        <TextView
+            android:id="@+id/stats"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="总请求 0 · 成功 0 · 失败 0"
+            android:textColor="@color/md_on_surface_variant"
+            android:textSize="12sp" />
 
             <!-- ============ 图1 Hero 连接卡片 ============ -->
             <LinearLayout
@@ -90,11 +111,13 @@
                     android:gravity="center_vertical">
 
                     <FrameLayout
+                        android:id="@+id/hero_icon_tile"
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:background="@drawable/hero_icon_tile">
 
                         <ImageView
+                            android:id="@+id/hero_icon"
                             android:layout_width="30dp"
                             android:layout_height="30dp"
                             android:layout_gravity="center"
@@ -142,7 +165,7 @@
                         android:paddingBottom="6dp" />
                 </LinearLayout>
 
-                <!-- 未连接时显示：MAC 输入 + 扫描/连接 -->
+                <!-- 未连接时显示：单个全宽长条扫描按钮 + 下方手动输入 MAC 小字 -->
                 <LinearLayout
                     android:id="@+id/hero_disconnected"
                     android:layout_width="match_parent"
@@ -150,40 +173,26 @@
                     android:layout_marginTop="18dp"
                     android:orientation="vertical">
 
-                    <EditText
-                        android:id="@+id/hero_mac_edit"
+                    <Button
+                        android:id="@+id/hero_scan_btn"
+                        android:layout_width="match_parent"
+                        android:layout_height="50dp"
+                        android:text="@string/hero_scan"
+                        style="@style/Widget.SFD.Button.Filled" />
+
+                    <TextView
+                        android:id="@+id/hero_manual_mac_hint"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:background="@drawable/mac_field_outline"
-                        android:hint="@string/hint_mac"
-                        android:inputType="textCapCharacters"
-                        android:maxLines="1"
-                        android:textSize="13sp"
-                        android:padding="12dp" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:orientation="horizontal">
-
-                        <Button
-                            android:id="@+id/hero_scan_btn"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/hero_scan"
-                            style="@style/Widget.SFD.Button.Filled" />
-
-                        <Button
-                            android:id="@+id/hero_connect_btn"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:layout_marginStart="10dp"
-                            android:text="@string/hero_connect"
-                            style="@style/Widget.SFD.Button.Outlined" />
-                    </LinearLayout>
+                        android:layout_marginTop="10dp"
+                        android:gravity="center"
+                        android:paddingTop="6dp"
+                        android:paddingBottom="6dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:text="@string/hero_manual_mac_hint"
+                        android:textColor="@color/md_primary"
+                        android:textSize="12sp" />
                 </LinearLayout>
 
                 <!-- 或让我们继续：上次连接的设备，点击直接重连 -->
@@ -228,15 +237,112 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- 已连接时显示：断开按钮 -->
+                <!-- 已连接时显示：切换设备（打开扫描页）/ 断开按钮 -->
                 <Button
-                    android:id="@+id/hero_disconnect_btn"
+                    android:id="@+id/btn_switch_device"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="18dp"
                     android:visibility="gone"
+                    android:text="@string/switch_device"
+                    style="@style/Widget.SFD.Button.Outlined" />
+
+                <Button
+                    android:id="@+id/hero_disconnect_btn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:visibility="gone"
                     android:text="@string/disconnect"
                     style="@style/Widget.SFD.Button.Outlined" />
+
+                <!-- 已连接后内联显示：设备信息（直接嵌入连接卡片，无需外置独立卡片） -->
+                <LinearLayout
+                    android:id="@+id/device_info_card"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="18dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <View
+                        android:id="@+id/info_divider"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginBottom="14dp"
+                        android:background="@color/md_outline" />
+
+                    <TextView
+                        android:id="@+id/info_title"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/section_device_info"
+                        android:textColor="@color/md_on_primary_container"
+                        android:textSize="13sp"
+                        android:letterSpacing="0.08"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <TextView
+                            android:id="@+id/info_name_label"
+                            android:layout_width="88dp"
+                            android:layout_height="wrap_content"
+                            android:text="@string/info_name"
+                            android:textColor="@color/md_on_primary_container"
+                            android:alpha="0.7"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/info_name"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/info_unknown"
+                            android:textColor="@color/md_on_primary_container"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <TextView
+                            android:id="@+id/info_battery_label"
+                            android:layout_width="88dp"
+                            android:layout_height="wrap_content"
+                            android:text="@string/info_battery"
+                            android:textColor="@color/md_on_primary_container"
+                            android:alpha="0.7"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/info_battery"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/info_unknown"
+                            android:textColor="@color/md_on_primary_container"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <Button
+                        android:id="@+id/btn_refresh_device_info"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:visibility="gone"
+                        android:text="@string/refresh_device_info"
+                        style="@style/Widget.SFD.Button.Outlined" />
+                </LinearLayout>
 
                 <!-- 连接中显示：进度条（仅视觉）+ 取消 -->
                 <LinearLayout
@@ -265,92 +371,92 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- Eclipse 同步器入口：长条按钮，仅当当前设备应用列表检测到 moe.mcns.Eclipse 时显示 -->
             <Button
-                android:id="@+id/btn_refresh_apps"
+                android:id="@+id/btn_eclipse"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginTop="14dp"
+                android:visibility="gone"
+                android:text="@string/eclipse_title"
+                style="@style/Widget.SFD.Button.Filled" />
+
+            <!-- Eternal 天气同步器入口：长条按钮，仅当当前设备应用列表检测到 moe.mcns.Eternal 时显示 -->
+            <Button
+                android:id="@+id/btn_eternal"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
                 android:layout_marginTop="10dp"
                 android:visibility="gone"
-                android:text="@string/refresh_apps"
-                style="@style/Widget.SFD.Button" />
+                android:text="@string/eternal_title"
+                style="@style/Widget.SFD.Button.Filled" />
 
-            <!-- 设备信息（连接成功后显示；读取标准 GATT 服务，不影响桥接） -->
+            <!-- 快速绑定到 MingChengAPI 账号：顺序发送两条指令并弹出可逐项复制的结果 -->
             <LinearLayout
-                android:id="@+id/device_info_card"
+                android:id="@+id/bind_card"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="20dp"
                 android:background="@drawable/card_bg"
-                android:orientation="vertical"
-                android:padding="16dp"
-                android:visibility="gone">
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:clickable="true"
+                android:focusable="true"
+                android:padding="16dp">
+
+                <FrameLayout
+                    android:id="@+id/bind_icon_tile"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:background="@drawable/hero_icon_tile">
+
+                    <ImageView
+                        android:id="@+id/bind_icon"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_link"
+                        android:tint="@color/md_on_primary" />
+                </FrameLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="12dp"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/bind_title"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/bind_title"
+                        android:textColor="@color/md_on_surface"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/bind_subtitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:text="@string/bind_subtitle"
+                        android:textColor="@color/md_on_surface_variant"
+                        android:textSize="11sp" />
+                </LinearLayout>
 
                 <TextView
+                    android:id="@+id/bind_go"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/section_device_info"
+                    android:layout_marginStart="8dp"
+                    android:text="@string/bind_go"
                     android:textColor="@color/md_primary"
-                    android:textSize="13sp"
-                    android:letterSpacing="0.08"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
-
-                    <TextView
-                        android:layout_width="88dp"
-                        android:layout_height="wrap_content"
-                        android:text="@string/info_name"
-                        android:textColor="@color/md_on_surface_variant"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:id="@+id/info_name"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/info_unknown"
-                        android:textColor="@color/md_on_surface"
-                        android:textSize="13sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
-
-                    <TextView
-                        android:layout_width="88dp"
-                        android:layout_height="wrap_content"
-                        android:text="@string/info_battery"
-                        android:textColor="@color/md_on_surface_variant"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:id="@+id/info_battery"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/info_unknown"
-                        android:textColor="@color/md_on_surface"
-                        android:textSize="13sp" />
-                </LinearLayout>
-
-                <Button
-                    android:id="@+id/btn_refresh_device_info"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:visibility="gone"
-                    android:text="@string/refresh_device_info"
-                    style="@style/Widget.SFD.Button.Outlined" />
             </LinearLayout>
+
+            <!-- 请求列表与日志已移至底部 Tab「请求&日志」的内嵌页面 -->
 
             <!-- 使用提示（未连接时显示，连接成功后隐藏） -->
             <LinearLayout
@@ -363,6 +469,7 @@
                 android:padding="16dp">
 
                 <TextView
+                    android:id="@+id/tips_title"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/section_tips"
@@ -372,6 +479,7 @@
                     android:textStyle="bold" />
 
                 <TextView
+                    android:id="@+id/tips_state"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
@@ -380,6 +488,7 @@
                     android:textSize="13sp" />
 
                 <TextView
+                    android:id="@+id/tips_faq_title"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
@@ -389,6 +498,7 @@
                     android:textStyle="bold" />
 
                 <TextView
+                    android:id="@+id/tips_faq1"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
@@ -397,6 +507,7 @@
                     android:textSize="13sp" />
 
                 <TextView
+                    android:id="@+id/tips_faq2"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
@@ -405,6 +516,7 @@
                     android:textSize="13sp" />
 
                 <TextView
+                    android:id="@+id/tips_notify"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
@@ -415,6 +527,7 @@
 
             <!-- 最近应用（最近 4 个成功桥接的应用） -->
             <TextView
+                android:id="@+id/label_recent"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"
@@ -428,13 +541,56 @@
                 android:layout_marginTop="10dp"
                 android:orientation="vertical" />
 
-            <!-- 应用列表 -->
-            <TextView
-                android:layout_width="wrap_content"
+            <!-- 应用列表（标题右侧放「刷新应用」按钮） -->
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"
-                android:text="@string/section_apps"
-                style="@style/Text.SFD.Label" />
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:id="@+id/label_apps"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/section_apps"
+                    style="@style/Text.SFD.Label" />
+
+                <Button
+                    android:id="@+id/btn_refresh_apps"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingStart="14dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="6dp"
+                    android:textSize="12sp"
+                    android:visibility="gone"
+                    android:text="@string/refresh_apps"
+                    style="@style/Widget.SFD.Button.Outlined" />
+            </LinearLayout>
+
+            <!-- 搜索设备上的应用 -->
+            <EditText
+                android:id="@+id/edit_search_apps"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/mac_field_outline"
+                android:drawableStart="@drawable/ic_search"
+                android:drawablePadding="10dp"
+                android:hint="@string/search_apps_hint"
+                android:imeOptions="actionSearch"
+                android:inputType="text"
+                android:maxLines="1"
+                android:paddingStart="14dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="10dp"
+                android:textSize="14sp" />
 
             <LinearLayout
                 android:id="@+id/app_list"
@@ -442,33 +598,20 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:orientation="vertical" />
-
-            <!-- 日志 -->
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="24dp"
-                android:text="@string/section_log"
-                style="@style/Text.SFD.Label" />
-
-            <ScrollView
-                android:id="@+id/log_scroll"
-                android:layout_width="match_parent"
-                android:layout_height="280dp"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/log_bg"
-                android:padding="12dp">
-
-                <TextView
-                    android:id="@+id/log"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="monospace"
-                    android:textColor="@color/md_log_text"
-                    android:textSize="11sp" />
-            </ScrollView>
         </LinearLayout>
     </ScrollView>
+
+    <!-- ============ 「请求&日志」Tab 内嵌页面（默认隐藏） ============ -->
+    <include layout="@layout/tab_requests_logs" />
+
+    </FrameLayout>
+
+    <!-- ============ 底部多选项 Tab 栏：首页 / 请求&日志 / 设置 ============ -->
+    <include
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        layout="@layout/bottom_tab_bar" />
 
     <!-- ============ 图2 设备选择面板（全屏覆盖，默认隐藏） ============ -->
     <LinearLayout
@@ -476,10 +619,9 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:background="@color/md_surface"
         android:visibility="gone">
 
-        <!-- 顶部栏：返回 + 标题（打开面板时全屏延伸到状态栏，头部加状态栏内边距避让） -->
+        <!-- 顶部栏：返回 + 标题（根布局 fitsSystemWindows 已让内容避开状态栏，此处无需手动内边距） -->
         <LinearLayout
             android:id="@+id/panel_top_bar"
             android:layout_width="match_parent"
@@ -500,6 +642,7 @@
                 android:contentDescription="@string/panel_title" />
 
             <TextView
+                android:id="@+id/panel_title_text"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -507,6 +650,36 @@
                 android:text="@string/panel_title"
                 style="@style/Text.SFD.Headline"
                 android:textSize="20sp" />
+
+            <!-- 右上角：扫描全部设备开关（默认关闭，仅显示名称含 Xiaomi / REDMI 的设备） -->
+            <LinearLayout
+                android:id="@+id/panel_scan_all_box"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginStart="6dp">
+
+                <TextView
+                    android:id="@+id/panel_scan_all_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:singleLine="true"
+                    android:text="@string/panel_scan_all"
+                    android:textColor="@color/md_on_surface_variant"
+                    android:textSize="11sp" />
+
+                <Switch
+                    android:id="@+id/panel_scan_all_switch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:scaleX="0.85"
+                    android:scaleY="0.85"
+                    android:text="" />
+            </LinearLayout>
         </LinearLayout>
 
         <ScrollView
@@ -519,7 +692,10 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="20dp">
+                android:paddingStart="20dp"
+                android:paddingTop="20dp"
+                android:paddingEnd="20dp"
+                android:paddingBottom="96dp">
 
                 <!-- 上半：已配对设备（系统已配对 + 应用已保存 AuthKey 合并去重） -->
                 <LinearLayout
@@ -529,36 +705,12 @@
                     android:gravity="center_vertical">
 
                     <TextView
+                        android:id="@+id/panel_paired_label"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="@string/panel_paired"
                         style="@style/Text.SFD.Label" />
-
-                    <LinearLayout
-                        android:id="@+id/panel_add_btn"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:padding="6dp">
-
-                        <ImageView
-                            android:layout_width="18dp"
-                            android:layout_height="18dp"
-                            android:src="@drawable/ic_link"
-                            android:tint="@color/md_primary" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="4dp"
-                            android:text="@string/panel_add"
-                            android:textColor="@color/md_primary"
-                            android:textSize="13sp" />
-                    </LinearLayout>
                 </LinearLayout>
 
                 <LinearLayout
@@ -570,6 +722,7 @@
 
                 <!-- 分割线 -->
                 <View
+                    android:id="@+id/panel_divider"
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:layout_marginTop="20dp"
@@ -584,6 +737,7 @@
                     android:gravity="center_vertical">
 
                     <TextView
+                        android:id="@+id/panel_nearby_label"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
@@ -616,13 +770,32 @@
                     </LinearLayout>
                 </LinearLayout>
 
-                <LinearLayout
-                    android:id="@+id/panel_nearby_list"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="vertical" />
+            <LinearLayout
+                android:id="@+id/panel_nearby_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="vertical" />
             </LinearLayout>
         </ScrollView>
     </LinearLayout>
+
+    <!-- ============ 全屏日志查看层（默认隐藏，铺满并盖住底栏，可选中复制） ============ -->
+    <include
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        layout="@layout/view_log_fullscreen" />
+
+    <!-- ============ 用户中心 · 设备绑定页（默认隐藏，最上层；含底部信息浮窗） ============ -->
+    <include
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        layout="@layout/view_bind_web" />
+
+    <!-- ============ 启动开屏遮罩：最上层盖住全部内容（含底栏），短暂后淡出移除 ============ -->
+    <include
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        layout="@layout/view_splash" />
+
 </FrameLayout>

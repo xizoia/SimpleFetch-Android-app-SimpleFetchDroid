@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ============ 全屏日志查看层 ============
+     include 到 activity_main.xml 根布局最上层（在 device_panel 之后），默认隐藏。
+     两套主题统一使用「纯黑屏」背景：整层与日志卡片均为纯黑，文字为浅色，
+     按钮/输入框为深色描边，不随主题换肤。
+     日志 TextView 设置 textIsSelectable=true，可长按选中复制；顶栏另提供「复制全部」。
+     底部为开发者模式专属指令输入栏（默认隐藏，由 updateDeveloperUi() 控制可见性）。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/log_fullscreen"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/log_fs_bg"
+    android:clickable="true"
+    android:focusable="true"
+    android:focusableInTouchMode="true"
+    android:visibility="gone">
+
+    <!-- 顶栏：标题 + 复制全部 + 关闭 -->
+    <LinearLayout
+        android:id="@+id/log_fullscreen_topbar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="14dp"
+        android:paddingBottom="10dp">
+
+        <TextView
+            android:id="@+id/log_fullscreen_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/log_fullscreen_title"
+            android:textColor="@color/log_fs_text"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btn_log_copy_all"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingStart="12dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="6dp"
+            android:background="@drawable/btn_fs_dark"
+            android:textColor="@color/log_fs_text"
+            android:text="@string/log_copy_all"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btn_log_fullscreen_close"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingStart="12dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="6dp"
+            android:background="@drawable/btn_fs_dark"
+            android:textColor="@color/log_fs_text"
+            android:text="@string/log_fullscreen_close"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- 提示：长按文本可选择复制 -->
+    <TextView
+        android:id="@+id/log_fullscreen_hint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp"
+        android:text="@string/log_fullscreen_hint"
+        android:textColor="@color/log_fs_dim"
+        android:textSize="12sp" />
+
+    <ScrollView
+        android:id="@+id/log_fullscreen_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/log_fs_card_bg"
+        android:clipToPadding="false"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="16dp">
+
+        <TextView
+            android:id="@+id/log_fullscreen_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:textColor="@color/log_fs_text"
+            android:textIsSelectable="true"
+            android:textSize="12sp" />
+    </ScrollView>
+
+    <!-- ===== 开发者模式专属：手动输入并发送指令（默认隐藏） ===== -->
+    <LinearLayout
+        android:id="@+id/log_cmd_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="@color/log_fs_bg"
+        android:visibility="gone">
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/log_fs_line" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingTop="10dp"
+            android:paddingBottom="12dp">
+
+            <EditText
+                android:id="@+id/log_cmd_input"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_weight="1"
+                android:background="@drawable/log_cmd_input_bg"
+                android:hint="@string/log_cmd_hint"
+                android:textColor="@color/log_fs_text"
+                android:textColorHint="@color/log_fs_dim"
+                android:imeOptions="actionSend"
+                android:inputType="text"
+                android:singleLine="true"
+                android:maxLines="1"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btn_log_cmd_send"
+                android:layout_width="wrap_content"
+                android:layout_height="42dp"
+                android:layout_marginStart="8dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:background="@drawable/btn_fs_dark"
+                android:textColor="@color/log_fs_text"
+                android:text="@string/log_cmd_send"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

@@ -6,4 +6,44 @@
         <item name="android:statusBarColor">@color/md_surface</item>
         <item name="android:navigationBarColor">@color/md_surface</item>
     </style>
+
+    <!-- 弹窗主题（深色模式）：保持暗色背景，与亮色主题的白色弹窗对应 -->
+    <style name="AppTheme.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorPrimary">@color/md_primary</item>
+        <item name="android:colorAccent">@color/md_primary</item>
+    </style>
+
+    <!-- ===== 倾斜几何·强制暗色：弹窗 / 底部窗口在夜间配置下改用暗色父主题 =====
+         默认 values/styles.xml 中这两个样式 parent 为 Theme.Material.Light.Dialog（浅色硬编码），
+         会导致输入法键盘、文字光标、选中高亮、系统默认文字仍是浅色系。这里在夜间配置下
+         覆盖为暗色父主题，并显式指定蓝色强调色与暗色文字，使整套弹窗 UI 与倾斜几何统一。 -->
+    <style name="AppTheme.Dialog.MD3" parent="@android:style/Theme.Material.Dialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:backgroundDimAmount">0.6</item>
+        <item name="android:colorAccent">#FF3D7DFE</item>
+        <item name="android:colorPrimary">#FF3D7DFE</item>
+        <item name="android:textColorPrimary">@color/md_on_surface</item>
+        <item name="android:textColorSecondary">@color/md_on_surface_variant</item>
+        <item name="android:textColorHighlight">#663D7DFE</item>
+    </style>
+
+    <style name="SFDSheetTheme" parent="@android:style/Theme.Material.Dialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:backgroundDimAmount">0.6</item>
+        <item name="android:windowAnimationStyle">@style/SFDSheetAnim</item>
+        <item name="android:colorAccent">#FF3D7DFE</item>
+        <item name="android:colorPrimary">#FF3D7DFE</item>
+        <item name="android:textColorPrimary">@color/md_on_surface</item>
+        <item name="android:textColorSecondary">@color/md_on_surface_variant</item>
+    </style>
+
+    <!-- AlertDialog 专用暗色主题（与 values 的 AppTheme.Dialog.MD3.Alert 同名） -->
+    <style name="AppTheme.Dialog.MD3.Alert" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#FF3D7DFE</item>
+        <item name="android:colorPrimary">#FF3D7DFE</item>
+    </style>
 </resources>

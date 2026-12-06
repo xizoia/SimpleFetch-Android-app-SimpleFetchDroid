@@ -2,8 +2,10 @@
 <resources>
     <!-- MIUIX / HyperOS 设计语言 · 深色（Night）色板 -->
     <color name="md_primary">#5B95FF</color>
+    <color name="md_primary_glass">#A65B95FF</color>
     <color name="md_on_primary">#0A2247</color>
     <color name="md_primary_container">#243348</color>
+    <color name="md_primary_container_glass">#B3243348</color>
     <color name="md_on_primary_container">#CFE0FF</color>
 
     <color name="md_secondary_container">#2B2E34</color>
@@ -11,6 +13,7 @@
     <color name="md_surface">#161719</color>
     <color name="md_surface_dim">#101113</color>
     <color name="md_surface_container">#26282D</color>
+    <color name="md_surface_glass">#9926282D</color>
     <color name="md_surface_container_high">#303338</color>
 
     <color name="md_on_surface">#E9EAED</color>
@@ -24,4 +27,17 @@
 
     <color name="md_log_bg">#0E0F12</color>
     <color name="md_log_text">#9AA0A6</color>
+
+    <!-- Material Design 3（Wear OS 模式）色板 -->
+    <color name="md3_primary">#D0BCFF</color>
+    <color name="md3_on_primary">#381E72</color>
+    <color name="md3_primary_container">#4F378B</color>
+    <color name="md3_on_primary_container">#EADDFF</color>
+    <color name="md3_secondary_container">#4A4458</color>
+    <color name="md3_on_secondary_container">#E8DEF8</color>
+    <color name="md3_surface">#141218</color>
+    <color name="md3_surface_variant">#49454F</color>
+    <color name="md3_on_surface">#E6E1E5</color>
+    <color name="md3_on_surface_variant">#CAC4D0</color>
+    <color name="md3_outline">#938F99</color>
 </resources>

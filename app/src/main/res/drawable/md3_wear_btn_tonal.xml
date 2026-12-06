@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Wear OS MD3 Tonal 按钮：深紫容器底 + 淡紫文字 + 药丸圆角（列表内次级操作） -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#33D0BCFF">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/md3_wear_primary_container" />
+            <corners android:radius="999dp" />
+        </shape>
+    </item>
+</ripple>

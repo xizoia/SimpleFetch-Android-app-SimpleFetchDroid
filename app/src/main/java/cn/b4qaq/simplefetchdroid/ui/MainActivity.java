@@ -3,11 +3,13 @@ package cn.b4qaq.simplefetchdroid.ui;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.bluetooth.BluetoothDevice;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.net.Uri;
+import android.provider.DocumentsContract;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -22,10 +24,13 @@ import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.ImageView;
+import android.widget.ProgressBar;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
@@ -37,23 +42,32 @@ import java.util.List;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Map;
+import android.content.ClipboardManager;
+import android.content.ClipData;
+import android.content.Context;
 import java.util.Set;
 
 import cn.b4qaq.simplefetchdroid.BuildConfig;
 import cn.b4qaq.simplefetchdroid.R;
+import cn.b4qaq.simplefetchdroid.theme.ThemeManager;
 import cn.b4qaq.simplefetchdroid.ble.BleClient;
 import cn.b4qaq.simplefetchdroid.device.DeviceSession;
 import cn.b4qaq.simplefetchdroid.proto.Wear;
 import cn.b4qaq.simplefetchdroid.sf.SfBridge;
 import cn.b4qaq.simplefetchdroid.store.Prefs;
+import cn.b4qaq.simplefetchdroid.util.BandLogger;
+import cn.b4qaq.simplefetchdroid.util.CrashReporter;
 
 /**
  * SimpleFetchDroid 主界面：扫描 → 连接（AuthKey）→ 快应用列表 → SF 桥接管理。
  */
-public class MainActivity extends Activity implements
+public class MainActivity extends BaseActivity implements
         BleClient.Listener, DeviceSession.Listener, SfBridge.Listener {
 
     private static final int REQ_PERMS = 1;
+
+    /** 启动 AuthKey 教程 / 提取器页，用于接收其回传的剪贴板 AuthKey。 */
+    private static final int REQ_WEB = 3001;
     /** 本机发起连接后应用启动会上报 basic_info（≈「上线」），此窗口内忽略该信号，避免断开-重连死循环。 */
     private static final long APP_ONLINE_COOLDOWN_MS = 8000;
 
@@ -69,24 +83,121 @@ public class MainActivity extends Activity implements
     /** 最近一次读取到的设备信息，跨 UI 重建保留（后台重开 App 时直接展示）。 */
     private static BleClient.DeviceInfo sDeviceInfo;
 
+    // ==================== 多设备注册表（v1.5.151） ====================
+    // 每个已连接/连接中的设备一套独立的 BleClient + DeviceSession + SfBridge。
+    // 底层三个类本就是「一设备一实例」设计，故按 MAC 建条目即可真并发；
+    // sBle 仅作为扫描器（listener=MainActivity），设备连接用 entry.ble（listener=本设备 session）。
+    private static final java.util.Map<String, DeviceEntry> sDevices =
+            java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<String, DeviceEntry>());
+    /** 当前活动设备的 MAC：所有单槽位别名（session/bridge/apps…）都指向它。 */
+    private static String sActiveMac = "";
+    /** 真并发开关（默认开）：关闭时同一时刻只保留一个已认证连接，切设备先断旧连新。 */
+    private static boolean sConcurrent = true;
+
     private BleClient ble;
+
+    /** 从 AuthKey 提取器回传时的目标设备（供「是否连接」确认框使用）。 */
+    private BluetoothDevice pendingAuthKeyDevice;
+    private String pendingAuthKeyName = "";
     private DeviceSession session;
     private SfBridge bridge;
     private Prefs prefs;
 
     private TextView statusText;
     private TextView statsText;
+    /** 「请求&日志」Tab 内嵌页内的请求列表容器（常驻，不再随弹窗销毁）。 */
+    private LinearLayout requestsList;
+    private TextView requestsCount;
+    private TextView requestsEmpty;
+    /** 条数徽标与「任务正在处理」标签（现位于 Tab 页标题旁）。 */
+    private TextView reqEntryCount;
+    private TextView reqProcessing;
+    /** 状态筛选按钮：全部 / 成功 / 失败（常驻）。 */
+    private Button[] reqFilterBtns;
+    /** 当前请求列表筛选：0=全部 1=成功 2=失败。 */
+    private int reqFilter = 0;
+    /** 旧底部弹窗字段：入口已改为 Tab 页，保留字段使旧方法不产生连锁改动。 */
+    private Dialog requestsSheet;
+    private Button clearReqBtn;
     private LinearLayout appList;
+    private android.widget.EditText searchApps;
+    /** 应用搜索关键字（小写，空串 = 不筛选）。 */
+    private String appQuery = "";
+    /** 「请求&日志」Tab 内嵌页的日志文本 / 滚动容器（常驻，日志实时刷新）。 */
     private TextView logText;
     private ScrollView logScroll;
+    private Dialog logSheet;
+    /** 日志标题旁的开发者专属按钮：仅在开发者模式开启后可见。 */
+    private Button btnDeviceInfoCmd;
+    /** 全屏日志查看层：覆盖整个内容区（盖住底栏），文本可选中复制。 */
+    private View logFullscreen;
+    private TextView logFullscreenText;
+    private ScrollView logFullscreenScroll;
+    private Button btnLogFullscreen;
+    private Button btnLogCopyAll;
+    private Button btnLogFullscreenClose;
+    /** 全屏日志底部的开发者专属指令输入栏（仅开发者模式开启后可见）。 */
+    private View logCmdBar;
+    private EditText logCmdInput;
+    private Button btnLogCmdSend;
+    /** 快速绑定到 MingChengAPI 账号：流程状态与读取结果缓存。 */
+    private boolean bindFlowActive;
+    private boolean bindResultShown;
+    private String bindProduct, bindDeviceId, bindSerial, bindApiKey;
+    private Runnable bindSecondTask;
+    private int bindDialogRetry;
+    private final Runnable bindTimeoutTask = this::finishBindFlow;
+    /** 准备 / 进度弹窗：点「已准备，开始」后不关闭，实时显示进度条与当前操作。 */
+    private Dialog bindProgressDialog;
+    /** 退出绑定页后的「绑定是否已完成」确认弹窗。 */
+    private Dialog bindDoneDialog;
+    /** 准备 / 进度弹窗内的进度区与开始按钮区。 */
+    private View bindProgressArea, bindButtonBar;
+    private ProgressBar bindProgressBar;
+    private TextView bindProgressText, bindProgressCount, bindSourceText;
+    private Button bindCancelBtn;
+    /** 信息来源描述「应用名（包名）」；设备回复到达后更新为实际回复来源。 */
+    private String bindSourceDesc;
+    /** 当前绑定流程加载的网页地址与是否一键绑定；「尚未完成」时据此回到绑定页继续。 */
+    private String bindFlowUrl;
+    private boolean bindFlowOneKey;
+
+    /** 由设置页返回时指定要切换到的 Tab 下标。 */
+    public static final String EXTRA_TAB = "tab_index";
+    /** 底部多选项 Tab 栏与四个内嵌页面（首页 / 请求&日志 / 账号 / 设置）。 */
+    private BottomTabBar bottomTabBar;
+    private View homePage;
+    private View requestsLogsPage;
+    /** 四个 Tab 页的 View，索引与 BottomTabBar.TAB_* 一致；全部位于 tab_content_host 内。 */
+    private final View[] pages = new View[BottomTabBar.TAB_COUNT];
+    /** 账号 / 设置内嵌页控制器（WebView 常驻，切 Tab 不销毁）。 */
+    private AccountPage accountPage;
+    private SettingsPage settingsPage;
+    /** 用户中心设备绑定页：结果弹窗「前往 用户中心进行绑定」打开的全屏覆盖层。 */
+    private BindWebPage bindWebPage;
+    private View bindWebLayer;
+    private int currentTab = 0;
+    /** 开屏遮罩进程内只展示一次：主题切换 / 「应用」重建 Activity 时不再重复播放。 */
+    private static boolean splashShownOnce = false;
+    /** 从设置页点 Tab 返回时记录目标 Tab，在 onResume 里带动画切换（避免被无动画重置打断）。 */
+    private int pendingTabAnim = -1;
+
     private Button refreshAppsBtn;
-    private Button aboutBtn;
+    /** 切换设备查看应用：多设备时点此选择要查看的设备。 */
+    private Button btnSwitchDevice;
     private LinearLayout tipsCard;
     private LinearLayout recentList;
+    private TextView labelRecent;
+    private TextView labelApps;
     private LinearLayout deviceInfoCard;
     private TextView infoNameText;
     private TextView infoBatteryText;
     private Button refreshInfoBtn;
+
+    private TextView infoTitle;
+
+    /** 当前是否为「暗色玻璃」UI 风格（影响行内复用的列表/徽标配色）。 */
+    private boolean obliqueUi;
 
     // 图1 Hero 连接卡片
     private LinearLayout heroCard;
@@ -94,9 +205,9 @@ public class MainActivity extends Activity implements
     private TextView heroTitle;
     private TextView heroSubtitle;
     private LinearLayout heroDisconnected;
-    private EditText heroMacEdit;
     private Button heroScanBtn;
-    private Button heroConnectBtn;
+    /** 长条扫描按钮下方的「手动输入 MAC」小字入口。 */
+    private TextView heroManualMacHint;
     private Button heroDisconnectBtn;
     private LinearLayout heroContinue;
     private TextView heroContinueText;
@@ -106,11 +217,16 @@ public class MainActivity extends Activity implements
     // 图2 设备选择面板（全屏覆盖）
     private LinearLayout devicePanel;
     private android.widget.ImageButton panelBackBtn;
-    private LinearLayout panelTopBar;
+
     private LinearLayout panelPairedList;
-    private LinearLayout panelAddBtn;
     private LinearLayout panelNearbyList;
     private LinearLayout panelRescanBtn;
+    /** 面板右上角「扫描全部设备」开关：关闭时扫描结果仅显示名称含 Xiaomi / REDMI 的设备。 */
+    private android.widget.Switch panelScanAllSwitch;
+    private TextView panelScanAllLabel;
+    private boolean scanAllDevices = false;
+    /** 12 秒自动停止扫描的任务（重新扫描 / 切换开关时先移除，避免多个定时任务叠加）。 */
+    private Runnable scanStopTask;
     /** 面板是否处于打开态（含进出场动画期间），用于返回键拦截。 */
     private boolean panelOpen = false;
 
@@ -119,6 +235,12 @@ public class MainActivity extends Activity implements
 
     private final Map<String, BluetoothDevice> foundDevices = new LinkedHashMap<>();
     private final Map<String, TextView> scanRows = new LinkedHashMap<>();
+    /** 设备面板每行的连接状态标签（连接中 / 已连接 / 未连接）。 */
+    private final Map<String, TextView> rowStatusTags = new LinkedHashMap<>();
+    /** 设备面板每行的连接按钮，按注册表状态更新文字。 */
+    private final Map<String, Button> rowConnectBtns = new LinkedHashMap<>();
+    /** 设备面板每行的「忘记 / 切换」操作项，按是否已连接与是否当前设备更新。 */
+    private final Map<String, TextView> rowSwitchBtns = new LinkedHashMap<>();
     private final Map<String, Wear.AppItem> apps = new LinkedHashMap<>();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ArrayDeque<String> logBuffer = new ArrayDeque<>();
@@ -143,6 +265,20 @@ public class MainActivity extends Activity implements
     /** 应用上线后重连重握手的间隔（v1.5.15 由 3 秒改为 1.5 秒）。 */
     private static final long REBRIDGE_DELAY_MS = 1500;
 
+    /** 自动重连：设备意外断开后重连的延迟与次数上限在设置页可自定义（Prefs）。 */
+    private int autoReconnectTries = 0;
+    /**
+     * 已认证连接意外断开后是否应自动重连。每次成功认证后置位；
+     * 用户主动断开或重连次数耗尽后清除。
+     */
+    private boolean autoReconnectArmed = false;
+    /** 重连循环进行中（跨「断开→重连→失败」周期保持，用于继续发起下一次尝试）。 */
+    private boolean autoReconnectActive = false;
+    /** 重连周期代号：每次进入自动重连循环自增，使上一次循环中尚未触发的延时任务作废。 */
+    private int reconnectGen = 0;
+    /** 本次断开是否为用户主动操作（主动断开不触发自动重连）。 */
+    private boolean userDisconnecting = false;
+
     /** 供保活服务自检：会话是否仍存活。 */
     public static DeviceSession getStaticSession() {
         return sSession;
@@ -156,6 +292,40 @@ public class MainActivity extends Activity implements
     public static String getStaticName() {
         return sConnectedName;
     }
+
+    // ========== 多设备静态访问（v1.5.151）==========
+    /** 按 MAC 取会话（安装/指令路由用）；传空则返回当前活动设备会话。 */
+    public static DeviceSession getStaticSessionFor(String mac) {
+        if (mac == null || mac.isEmpty()) return sSession;
+        DeviceEntry e = sDevices.get(mac);
+        return e != null ? e.session : null;
+    }
+
+    public static SfBridge getStaticBridgeFor(String mac) {
+        if (mac == null || mac.isEmpty()) return sBridge;
+        DeviceEntry e = sDevices.get(mac);
+        return e != null ? e.bridge : null;
+    }
+
+    public static String getStaticNameFor(String mac) {
+        if (mac == null || mac.isEmpty()) return sConnectedName;
+        DeviceEntry e = sDevices.get(mac);
+        return e != null ? e.name : null;
+    }
+
+    /** 已连接（认证成功）设备的快照，供安装/切换/指令选择目标。 */
+    public static java.util.List<DeviceEntry> getConnectedEntries() {
+        java.util.List<DeviceEntry> out = new java.util.ArrayList<>();
+        synchronized (sDevices) {
+            for (DeviceEntry e : sDevices.values()) {
+                if (e.session != null && e.session.isAuthed()) out.add(e);
+            }
+        }
+        return out;
+    }
+
+    public static boolean isConcurrent() { return sConcurrent; }
+    public static void setConcurrent(boolean v) { sConcurrent = v; }
 
     /** UI 销毁后的空监听器：吸收回调，避免操作已销毁的视图。 */
     private static final class DetachedListener
@@ -175,26 +345,228 @@ public class MainActivity extends Activity implements
         @Override public void onLog(String line) { }
         @Override public void onStatusChanged(String pkg, SfBridge.Status status) { }
         @Override public void onStatsChanged() { }
+        @Override public void onRequestsChanged() { }
+    }
+
+    /** 一台设备的完整会话条目：BLE 连接 + 会话 + 桥接 + 独立缓存与状态。 */
+    public static final class DeviceEntry {
+        public final String mac;
+        final BleClient ble;                 // 该设备专属连接实例，listener 直连 session
+        public final DeviceSession session;
+        public final SfBridge bridge;
+        public String name;
+        volatile boolean connecting;         // 行级「连接中」
+        final Map<String, Wear.AppItem> apps = new LinkedHashMap<>();
+        BleClient.DeviceInfo info;
+        int appListCount = 0;
+        int batteryValue = -1;
+        boolean appListResolved = false;
+        boolean batteryResolved = false;
+        // 自动重连等原全局单份字段按设备化
+        int autoReconnectTries = 0;
+        boolean autoReconnectArmed = false;
+        boolean autoReconnectActive = false;
+        int reconnectGen = 0;
+        boolean userDisconnecting = false;
+
+        DeviceEntry(String mac, BleClient ble, DeviceSession session, SfBridge bridge, String name) {
+            this.mac = mac;
+            this.ble = ble;
+            this.session = session;
+            this.bridge = bridge;
+            this.name = name;
+        }
+    }
+
+    /** 带 MAC 的 DeviceSession 回调包装：把事件路由到 MainActivity.onXxxFor(mac, ...)。 */
+    private static final class TaggedSessionListener implements DeviceSession.Listener {
+        final String mac;
+        final java.lang.ref.WeakReference<MainActivity> ui;
+        TaggedSessionListener(String mac, MainActivity a) {
+            this.mac = mac;
+            this.ui = new java.lang.ref.WeakReference<>(a);
+        }
+        private MainActivity a() { return ui.get(); }
+        @Override public void onStateChanged(DeviceSession.State s) { MainActivity x=a(); if(x!=null) x.onStateChangedFor(mac,s); }
+        @Override public void onAuthResult(boolean ok, String m) { MainActivity x=a(); if(x!=null) x.onAuthResultFor(mac,ok,m); }
+        @Override public void onAppList(java.util.List<Wear.AppItem> l) { MainActivity x=a(); if(x!=null) x.onAppListFor(mac,l); }
+        @Override public void onAppOnline(String p) { MainActivity x=a(); if(x!=null) x.onAppOnlineFor(mac,p); }
+        @Override public void onInterconnectMessage(String p, String t) { MainActivity x=a(); if(x!=null) x.onInterconnectMessageFor(mac,p,t); }
+        @Override public void onLog(String l) { MainActivity x=a(); if(x!=null) x.onLogFor(mac,l); }
+        @Override public void onDisconnected() { MainActivity x=a(); if(x!=null) x.onDisconnectedFor(mac); }
+    }
+
+    /** 带 MAC 的 SfBridge 回调包装。 */
+    private static final class TaggedBridgeListener implements SfBridge.Listener {
+        final String mac;
+        final java.lang.ref.WeakReference<MainActivity> ui;
+        TaggedBridgeListener(String mac, MainActivity a) {
+            this.mac = mac;
+            this.ui = new java.lang.ref.WeakReference<>(a);
+        }
+        private MainActivity a() { return ui.get(); }
+        @Override public void onStatusChanged(String p, SfBridge.Status s) { MainActivity x=a(); if(x!=null) x.onStatusChangedFor(mac,p,s); }
+        @Override public void onStatsChanged() { MainActivity x=a(); if(x!=null) x.onStatsChangedFor(mac); }
+        @Override public void onLog(String l) { MainActivity x=a(); if(x!=null) x.onLogFor(mac,l); }
+        @Override public void onRequestsChanged() { MainActivity x=a(); if(x!=null) x.onRequestsChangedFor(mac); }
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // 全局崩溃捕获：任何线程崩溃都写入本机文件，供「日志」页读取
+        CrashReporter.install(this);
+
+        // 主题选择须在 setContentView 之前
+        prefs = new Prefs(this);
+        setTheme(R.style.AppTheme);
+
+        // Eclipse 同步器协议诊断日志 → 主日志区（便于真机排查握手/回执问题）
+        cn.b4qaq.simplefetchdroid.eclipse.EclipseClient.setDebugSink(line ->
+                runOnUiThread(() -> log("〔Eclipse〕" + line)));
+        // Eternal 天气同步器协议诊断日志 → 主日志区
+        cn.b4qaq.simplefetchdroid.eclipse.EternalClient.setDebugSink(line ->
+                runOnUiThread(() -> log("〔Eternal〕" + line)));
+
         setContentView(R.layout.activity_main);
+
+        // 四个 Tab 全部内嵌：账号页 / 设置页 inflate 进 tab_content_host。
+        // 底栏是 activity_main.xml 里全局唯一的一份，内嵌布局不再 include，避免重复与选中态错乱。
+        ViewGroup tabHost = findViewById(R.id.tab_content_host);
+        View accountView = getLayoutInflater().inflate(R.layout.activity_account, tabHost, false);
+        View settingsView = getLayoutInflater().inflate(R.layout.activity_settings, tabHost, false);
+        accountView.setVisibility(View.GONE);
+        settingsView.setVisibility(View.GONE);
+        tabHost.addView(accountView);
+        tabHost.addView(settingsView);
+        pages[BottomTabBar.TAB_ACCOUNT] = accountView;
+        pages[BottomTabBar.TAB_SETTINGS] = settingsView;
+        // 账号页 WebView 常驻：左上角按钮返回网页首页 /user/overview；
+        // 顶栏「我已完成」在绑定流程中显示，点击后走完成确认流程；
+        // 顶栏「隐藏底栏」开关变化时由 syncBottomBarVisibility() 统一同步全局底栏显隐
+        accountPage = new AccountPage(this, accountView, prefs,
+                this::showBindDoneDialog, this::syncBottomBarVisibility);
+        settingsPage = new SettingsPage(this, settingsView, prefs, () -> {
+            // 切换 UI 风格需重建 Activity（强制夜间配置）；重建后仍停留在设置 Tab
+            getIntent().putExtra(EXTRA_TAB, BottomTabBar.TAB_SETTINGS);
+            recreate();
+        }, this::updateDeveloperUi, this::startBindFromSettings, () -> {
+            // 「应用」：重建 Activity 重载主页等所有页面，保持当前 Tab
+            if (bottomTabBar != null) {
+                getIntent().putExtra(EXTRA_TAB, bottomTabBar.getCurrent());
+            }
+            toast(getString(R.string.set_apply_toast));
+            recreate();
+        });
 
         statusText = findViewById(R.id.status);
         statsText = findViewById(R.id.stats);
         appList = findViewById(R.id.app_list);
+        searchApps = findViewById(R.id.edit_search_apps);
+        searchApps.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(android.text.Editable s) {
+                String q = s.toString().trim().toLowerCase(Locale.getDefault());
+                if (!q.equals(appQuery)) {
+                    appQuery = q;
+                    renderApps();
+                }
+            }
+        });
+        // ===== 底部 Tab 栏与「请求&日志」内嵌页 =====
+        homePage = findViewById(R.id.main_scroll);
+        requestsLogsPage = findViewById(R.id.tab_requests_logs);
+        pages[BottomTabBar.TAB_HOME] = homePage;
+        pages[BottomTabBar.TAB_REQUESTS_LOGS] = requestsLogsPage;
+        bottomTabBar = new BottomTabBar(this);
+        bottomTabBar.setOnTabSelected(this::onBottomTabSelected);
+
+        // 请求列表 / 日志视图常驻绑定（原首页两个弹窗入口已移除）
+        reqEntryCount = findViewById(R.id.req_entry_count);
+        reqProcessing = findViewById(R.id.req_processing);
+        requestsList = findViewById(R.id.requests_list);
+        requestsCount = findViewById(R.id.requests_count);
+        requestsEmpty = findViewById(R.id.requests_empty);
+        clearReqBtn = findViewById(R.id.btn_clear_requests);
+        clearReqBtn.setOnClickListener(v -> {
+            synchronized (sDevices) {
+                for (DeviceEntry e : sDevices.values()) {
+                    if (e.bridge != null) e.bridge.clearRequests();
+                }
+            }
+            if (bridge != null && sDevices.isEmpty()) bridge.clearRequests();
+            renderRequests();
+        });
+        reqFilterBtns = new Button[] {
+                findViewById(R.id.filter_all),
+                findViewById(R.id.filter_success),
+                findViewById(R.id.filter_failure)
+        };
+        for (int i = 0; i < reqFilterBtns.length; i++) {
+            final int idx = i;
+            reqFilterBtns[i].setOnClickListener(v -> {
+                if (reqFilter == idx) return;
+                reqFilter = idx;
+                renderRequests();
+            });
+        }
         logText = findViewById(R.id.log);
         logScroll = findViewById(R.id.log_scroll);
+        StringBuilder sb = new StringBuilder();
+        for (String l : logBuffer) sb.append(l).append('\n');
+        logText.setText(sb.toString());
+        logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+
+        btnDeviceInfoCmd = findViewById(R.id.btn_deviceinfo);
+        btnDeviceInfoCmd.setOnClickListener(v -> sendGetDeviceInfo());
+
+        // 全屏日志查看：统一黑屏、铺满页面、可选中复制、一键复制全部
+        logFullscreen = findViewById(R.id.log_fullscreen);
+        logFullscreenText = findViewById(R.id.log_fullscreen_text);
+        logFullscreenScroll = findViewById(R.id.log_fullscreen_scroll);
+        btnLogFullscreen = findViewById(R.id.btn_log_fullscreen);
+        btnLogCopyAll = findViewById(R.id.btn_log_copy_all);
+        btnLogFullscreenClose = findViewById(R.id.btn_log_fullscreen_close);
+        btnLogFullscreen.setOnClickListener(v -> openLogFullscreen());
+        btnLogCopyAll.setOnClickListener(v -> copyAllLogs());
+        btnLogFullscreenClose.setOnClickListener(v -> closeLogFullscreen());
+
+        // 用户中心设备绑定页：结果弹窗「前往 用户中心进行绑定」打开的全屏覆盖层，
+        // 内含 WebView 与底部可展开/收起的信息浮窗（点击信息填入网页当前输入框）。
+        bindWebLayer = findViewById(R.id.bind_web_layer);
+        // 顶栏关闭按钮与「我已完成」都走同一套完成确认流程（隐藏页面 → 弹「绑定是否已完成」）
+        bindWebPage = new BindWebPage(this, bindWebLayer, this::closeBindWeb, this::closeBindWeb);
+
+        // 全屏日志内开发者专属指令输入栏：点击「发送」或输入法「发送」键均可提交
+        logCmdBar = findViewById(R.id.log_cmd_bar);
+        logCmdInput = findViewById(R.id.log_cmd_input);
+        btnLogCmdSend = findViewById(R.id.btn_log_cmd_send);
+        btnLogCmdSend.setOnClickListener(v -> sendCustomCommand());
+        logCmdInput.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+                    || (event != null
+                    && event.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER
+                    && event.getAction() == android.view.KeyEvent.ACTION_DOWN)) {
+                sendCustomCommand();
+                return true;
+            }
+            return false;
+        });
+        // 两处按钮/输入栏的可见性统一由开发者模式开关决定
+        updateDeveloperUi();
+
         refreshAppsBtn = findViewById(R.id.btn_refresh_apps);
-        aboutBtn = findViewById(R.id.btn_about);
+        btnSwitchDevice = findViewById(R.id.btn_switch_device);
         tipsCard = findViewById(R.id.tips_card);
         recentList = findViewById(R.id.recent_list);
+        labelRecent = findViewById(R.id.label_recent);
+        labelApps = findViewById(R.id.label_apps);
         deviceInfoCard = findViewById(R.id.device_info_card);
         infoNameText = findViewById(R.id.info_name);
         infoBatteryText = findViewById(R.id.info_battery);
         refreshInfoBtn = findViewById(R.id.btn_refresh_device_info);
+        infoTitle = findViewById(R.id.info_title);
         alertBanner = findViewById(R.id.alert_banner);
 
         // 图1 Hero 卡片
@@ -203,9 +575,8 @@ public class MainActivity extends Activity implements
         heroTitle = findViewById(R.id.hero_title);
         heroSubtitle = findViewById(R.id.hero_subtitle);
         heroDisconnected = findViewById(R.id.hero_disconnected);
-        heroMacEdit = findViewById(R.id.hero_mac_edit);
         heroScanBtn = findViewById(R.id.hero_scan_btn);
-        heroConnectBtn = findViewById(R.id.hero_connect_btn);
+        heroManualMacHint = findViewById(R.id.hero_manual_mac_hint);
         heroDisconnectBtn = findViewById(R.id.hero_disconnect_btn);
         heroContinue = findViewById(R.id.hero_continue);
         heroContinueText = findViewById(R.id.hero_continue_text);
@@ -215,16 +586,17 @@ public class MainActivity extends Activity implements
         // 图2 设备选择面板
         devicePanel = findViewById(R.id.device_panel);
         panelBackBtn = findViewById(R.id.panel_back_btn);
-        panelTopBar = findViewById(R.id.panel_top_bar);
         panelPairedList = findViewById(R.id.panel_paired_list);
-        panelAddBtn = findViewById(R.id.panel_add_btn);
         panelNearbyList = findViewById(R.id.panel_nearby_list);
         panelRescanBtn = findViewById(R.id.panel_rescan_btn);
+        panelScanAllSwitch = findViewById(R.id.panel_scan_all_switch);
+        panelScanAllLabel = findViewById(R.id.panel_scan_all_label);
 
-        logText.setMovementMethod(new ScrollingMovementMethod());
+        // 日志在 ScrollView 内滑动：不设置 ScrollingMovementMethod（会拦截触摸，导致外层无法滚动）
 
-        prefs = new Prefs(this);
         // 复用跨 UI 生命周期的会话对象（后台保活中重开 App 时恢复连接与状态）
+        // v1.5.151：sBle 现在仅作扫描器（listener=MainActivity，只处理 onScanResult）；
+        //           各设备连接用 sDevices 里独立的 entry.ble（listener=本设备 session）。
         if (sBle == null) {
             ble = new BleClient(getApplicationContext(), this);
             sBle = ble;
@@ -232,28 +604,68 @@ public class MainActivity extends Activity implements
             ble = sBle;
             ble.setListener(this);
         }
-        session = sSession;
-        bridge = sBridge;
-        connectedMac = sConnectedMac;
-        connectedName = sConnectedName;
-        sessionStart = sSessionStart;
-        if (session != null) session.setListener(this);
-        if (bridge != null) bridge.setListener(this);
+        // 升级兼容：旧版可能只有 sBle/sSession/sBridge 单槽位而无注册表，迁移成一个 entry
+        if (sDevices.isEmpty() && sSession != null && sConnectedMac != null && !sConnectedMac.isEmpty()) {
+            DeviceSession oldSession = sSession;
+            SfBridge oldBridge = sBridge;
+            BleClient oldBle = sBle;
+            // 旧槽位里的 ble 就是连接实例（旧版扫描与连接共用）；把它作为该设备的 entry.ble
+            // 扫描器另起一个实例，避免连接中的 GATT 被扫描 stopScan 干扰
+            DeviceEntry mig = new DeviceEntry(sConnectedMac, oldBle, oldSession, oldBridge, sConnectedName);
+            sDevices.put(sConnectedMac, mig);
+            ble = new BleClient(getApplicationContext(), this);
+            sBle = ble; // 新扫描器
+        }
+        // 重绑所有设备的 listener 为带 MAC 的包装；确定活动设备
+        for (DeviceEntry e : sDevices.values()) {
+            if (e.session != null) e.session.setListener(new TaggedSessionListener(e.mac, this));
+            if (e.bridge != null) {
+                e.bridge.setListener(new TaggedBridgeListener(e.mac, this));
+                e.bridge.setDeviceLabel(e.name); // 请求记录标注来源设备（旧桥接补注入）
+            }
+            // 设备连接的 BLE 回调直连其 session（迁移进来的旧实例 listener 仍指向 MainActivity）
+            if (e.ble != null && e.session != null) e.ble.setListener(e.session);
+        }
+        String active = sActiveMac;
+        if (active == null || active.isEmpty() || !sDevices.containsKey(active)) {
+            // 优先选一个已认证的作为活动设备
+            for (DeviceEntry e : sDevices.values()) {
+                if (e.session != null && e.session.isAuthed()) { active = e.mac; break; }
+            }
+            if (active == null || active.isEmpty()) {
+                active = sDevices.isEmpty() ? "" : sDevices.keySet().iterator().next();
+            }
+        }
+        applyActiveAliases(active); // 重设 sSession/sBridge/connectedMac 等别名（不触发 UI 刷新）
 
         heroScanBtn.setOnClickListener(v -> openDevicePanel());
-        heroConnectBtn.setOnClickListener(v -> connectByMac(heroMacEdit.getText().toString().trim()));
+        heroManualMacHint.setOnClickListener(v -> showManualMacDialog());
+        // 主页「快速绑定到 MingChengAPI 账号」入口：先弹准备确认框，确认后才开始读取。
+        // 用户此前在「绑定是否已完成」选了「隐藏该选项」时不再显示，仍可从设置页再次绑定。
+        View bindEntryCard = findViewById(R.id.bind_card);
+        bindEntryCard.setOnClickListener(v -> showBindReadyDialog());
+        if (prefs.isBindEntryHidden()) bindEntryCard.setVisibility(View.GONE);
         heroDisconnectBtn.setOnClickListener(v -> {
-            log("用户主动断开连接");
-            if (session != null) session.disconnect();
-            // 主动断开：立即停止保活服务与通知栏
-            cn.b4qaq.simplefetchdroid.service.KeepAliveService.stop(this);
+            log("用户主动断开连接: " + connectedName);
+            disconnectDevice(sActiveMac, true);
             setStatus("已断开");
         });
         heroContinue.setOnClickListener(v -> continueLastDevice());
         heroCancelBtn.setOnClickListener(v -> cancelConnection());
         panelBackBtn.setOnClickListener(v -> closeDevicePanel());
-        panelAddBtn.setOnClickListener(v -> openAuthKeyTool());
         panelRescanBtn.setOnClickListener(v -> startPanelScan());
+        panelScanAllSwitch.setOnCheckedChangeListener((btn, checked) -> {
+            scanAllDevices = checked;
+            log(checked ? "扫描全部设备：已开启，显示所有 BLE 设备"
+                    : "扫描全部设备：已关闭，仅显示名称含 Xiaomi / REDMI 的设备");
+            // 切换过滤规则后两个区域都立即刷新：已配对设备重新渲染、附近设备重启扫描
+            // （stopScan 会清空底层节流状态，保证新规则下设备重新上报）
+            if (panelOpen && devicePanel != null && devicePanel.getVisibility() == View.VISIBLE) {
+                ble.stopScan();
+                renderPairedDevices();
+                startPanelScan();
+            }
+        });
 
         refreshAppsBtn.setOnClickListener(v -> {
             if (session != null && session.isAuthed()) {
@@ -263,7 +675,18 @@ public class MainActivity extends Activity implements
                 toast("设备未连接");
             }
         });
-        aboutBtn.setOnClickListener(v -> openAbout());
+        // 设备卡片上的「切换设备」：打开扫描页，连接或切换其他设备（可连续连接多台）
+        btnSwitchDevice.setOnClickListener(v -> openDevicePanel());
+        findViewById(R.id.btn_logs).setOnClickListener(v ->
+                startActivity(new Intent(this, LogsActivity.class)));
+        findViewById(R.id.btn_install).setOnClickListener(v ->
+                startActivity(new Intent(this, InstallActivity.class)));
+        // Eclipse 同步器：直连手表上的 Eclipse 快应用（interconnect 协议同步）
+        findViewById(R.id.btn_eclipse).setOnClickListener(v ->
+                startActivity(new Intent(this, EclipseSyncActivity.class)));
+        // Eternal 天气同步器：直连手表上的 Eternal 快应用（interconnect 协议同步天气）
+        findViewById(R.id.btn_eternal).setOnClickListener(v ->
+                startActivity(new Intent(this, EternalSyncActivity.class)));
 
         refreshInfoBtn.setOnClickListener(v -> {
             if (session != null && session.isAuthed()) {
@@ -287,6 +710,7 @@ public class MainActivity extends Activity implements
             setStatus("已连接 · 认证成功");
             tipsCard.setVisibility(View.GONE);
             refreshAppsBtn.setVisibility(View.VISIBLE);
+            if (btnSwitchDevice != null) btnSwitchDevice.setVisibility(View.VISIBLE);
             deviceInfoCard.setVisibility(View.VISIBLE);
             refreshInfoBtn.setVisibility(View.VISIBLE);
             session.requestAppList();
@@ -309,15 +733,753 @@ public class MainActivity extends Activity implements
         heroCard.setTranslationY(dp(18));
         heroCard.animate().alpha(1f).translationY(0f)
                 .setDuration(360).setInterpolator(new DecelerateInterpolator()).start();
+
+        applySkin();
+        // 初始 Tab：由设置页返回时按传入下标切换，否则默认首页
+        int tab = getIntent() == null ? BottomTabBar.TAB_HOME
+                : getIntent().getIntExtra(EXTRA_TAB, BottomTabBar.TAB_HOME);
+        switchTab(tab, false);
+
+        // 启动开屏遮罩：盖住首帧，配色随主题，短暂后淡出移除
+        setupSplash();
+
+        // 上次运行若异常退出，弹出闪退提醒（界面就绪后延迟，避免遮挡首帧）
+        checkLastCrashAndReport();
+    }
+
+    /** 启动开屏遮罩：AstroBox 风格深色启动屏，统一深色不随主题切换，短暂后淡出；进程内只展示一次。 */
+    private void setupSplash() {
+        View splash = findViewById(R.id.splash_root);
+        if (splash == null) return;
+        if (splashShownOnce) {
+            splash.setVisibility(View.GONE);
+            return;
+        }
+        splashShownOnce = true;
+
+        // 统一深色启动屏：近黑背板 + 白色大字（DROID 蓝）+ 底部加载提示，布局已写死配色，无需按主题着色
+        TextView name = findViewById(R.id.splash_app_name);
+        if (name != null) {
+            String full = "SIMPLEFETCHDROID";
+            android.text.SpannableString sp = new android.text.SpannableString(full);
+            int droidAt = full.indexOf("DROID");
+            if (droidAt >= 0) {
+                sp.setSpan(new android.text.style.ForegroundColorSpan(0xFF3D7DFE),
+                        droidAt, full.length(), android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            name.setText(sp);
+        }
+        TextView status = findViewById(R.id.splash_status);
+        TextView tip = findViewById(R.id.splash_tip);
+        if (status != null) status.setText(R.string.splash_status);
+        if (tip != null) tip.setText(R.string.splash_tip);
+
+        // 经典圆环加载动画（固定蓝 0xFF3D7DFE），替代原横向扭曲进度条
+        final cn.b4qaq.simplefetchdroid.ui.RingProgressDrawable ring =
+                cn.b4qaq.simplefetchdroid.ui.RingProgressDrawable.blue(
+                        android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_DIP,
+                                4f, getResources().getDisplayMetrics()));
+        View spinner = findViewById(R.id.splash_spinner);
+        if (spinner != null) {
+            spinner.setBackground(ring);
+            ring.start();
+        }
+
+        splash.postDelayed(() -> {
+            if (isFinishing() || splash.getParent() == null) { ring.stop(); return; }
+            splash.animate().alpha(0f).setDuration(420)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .withEndAction(() -> {
+                        ring.stop();
+                        splash.setVisibility(View.GONE);
+                    }).start();
+        }, 1500);
+    }
+
+    // ==================== 底部 Tab 切换 ====================
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.hasExtra(EXTRA_TAB)) {
+            // 记录目标 Tab，交由 onResume 带动画切换（onNewIntent 早于 onResume）
+            pendingTabAnim = intent.getIntExtra(EXTRA_TAB, BottomTabBar.TAB_HOME);
+        }
+    }
+
+    private void onBottomTabSelected(int idx) {
+        // 四个 Tab 都是内嵌页，统一走同一套 View 动画，不再启动独立 Activity。
+        // 这样底栏固定不动、只有内容区水平滑动，且不受 ROM 窗口转场 / 强制夜间重建影响。
+        switchTab(idx, true);
+    }
+
+    /**
+     * 统一同步全局底部 Tab 栏显隐：仅当停留在「账号」Tab 且该页「隐藏底栏」开关开启时隐藏。
+     * 切到其它 Tab 一律恢复，避免用户在无底栏的页面失去 Tab 导航；扫描面板等全屏覆盖层
+     * 关闭时也调用本方法，不会把底栏错误地恢复成与开关相反的状态。
+     */
+    private void syncBottomBarVisibility() {
+        if (bottomTabBar == null) return;
+        boolean hidden = currentTab == BottomTabBar.TAB_ACCOUNT
+                && accountPage != null && accountPage.isBottomBarHidden();
+        bottomTabBar.setVisible(!hidden);
+    }
+
+    /**
+     * 在四个内嵌页面（首页 / 请求&日志 / 账号 / 设置）间切换。
+     * 带水平滑动 + 淡入淡出过渡：目标页从 Tab 方向滑入、当前页向反方向视差滑出。
+     * 所有页面同在 tab_content_host 容器内，bringToFront 只影响容器内部，不会盖住底栏。
+     */
+    private void switchTab(int idx, boolean animate) {
+        if (idx < 0 || idx >= BottomTabBar.TAB_COUNT) idx = BottomTabBar.TAB_HOME;
+        int previous = currentTab;
+        currentTab = idx;
+        // 「账号」Tab 的「隐藏底栏」开关只在本 Tab 生效，切走一律恢复底栏
+        syncBottomBarVisibility();
+
+        if (bottomTabBar != null) bottomTabBar.select(idx, animate);
+        if (idx == BottomTabBar.TAB_REQUESTS_LOGS) renderRequests();
+
+        View incoming = pages[idx];
+        if (incoming == null) return;
+        // 连点或恢复时先取消所有页残留的动画
+        for (int i = 0; i < BottomTabBar.TAB_COUNT; i++) {
+            if (pages[i] != null) pages[i].animate().cancel();
+        }
+
+        // 无动画（初始化 / onResume 恢复）或重复点当前 Tab：直接显示目标页并复位变换
+        if (!animate || previous == idx) {
+            for (int i = 0; i < BottomTabBar.TAB_COUNT; i++) {
+                View p = pages[i];
+                if (p == null) continue;
+                p.setAlpha(1f);
+                p.setTranslationX(0f);
+                p.setVisibility(i == idx ? View.VISIBLE : View.GONE);
+            }
+            incoming.bringToFront();
+            return;
+        }
+
+        View outgoing = pages[previous];
+        float w = getResources().getDisplayMetrics().widthPixels;
+        int dir = idx > previous ? 1 : -1;      // 目标页从右 / 左滑入
+        // 除进出两页外的页面一律隐藏，避免动画期间叠在上层
+        for (int i = 0; i < BottomTabBar.TAB_COUNT; i++) {
+            View p = pages[i];
+            if (p == null || p == incoming || p == outgoing) continue;
+            p.setAlpha(1f);
+            p.setTranslationX(0f);
+            p.setVisibility(View.GONE);
+        }
+
+        incoming.bringToFront();
+        incoming.setVisibility(View.VISIBLE);
+        incoming.setAlpha(0f);
+        incoming.setTranslationX(dir * w * 0.22f);
+
+        long dur = 300;
+        incoming.animate().alpha(1f).translationX(0f)
+                .setDuration(dur)
+                .setInterpolator(new DecelerateInterpolator(1.6f))
+                .start();
+
+        if (outgoing != null && outgoing != incoming) {
+            outgoing.setVisibility(View.VISIBLE);
+            outgoing.setAlpha(1f);
+            outgoing.setTranslationX(0f);
+            outgoing.animate().alpha(0f).translationX(-dir * w * 0.12f)
+                    .setDuration(dur * 2 / 3)
+                    .setInterpolator(new AccelerateInterpolator())
+                    .withEndAction(() -> {
+                        outgoing.setVisibility(View.GONE);
+                        outgoing.setAlpha(1f);
+                        outgoing.setTranslationX(0f);
+                    })
+                    .start();
+        }
+    }
+
+    // ==================== 界面换肤 ====================
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 倾斜几何需强制夜间配置（values-night + 系统控件暗色）。若用户在本页之外切换了主题，
+        // attachBaseContext 不会重跑，配置与当前主题不符时重建一次。
+        // recreate 会重新执行 attachBaseContext，新实例的 forcedNightAtCreate 随主题对齐，天然无循环。
+        if (wantsForcedNight(prefs) != forcedNightAtCreate) {
+            recreate();
+            return;
+        }
+        applySkin();
+        updateDeveloperUi();   // 主题重建 / 从后台返回时恢复开发者按钮可见性
+        if (pendingTabAnim >= 0) {
+            // 从设置页点底部 Tab 返回：在这里带滑动动画切换，避免被无动画重置打断
+            int idx = pendingTabAnim;
+            pendingTabAnim = -1;
+            switchTab(idx, true);
+        } else {
+            switchTab(currentTab, false); // 从设置页/后台返回时恢复当前 Tab 的页面可见性
+        }
+        renderRequests(); // 桥接对象跨 UI 生命周期复用时，恢复请求列表展示
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // 设置页内嵌后没有自己的 onPause，重连参数由这里转发保存
+        if (settingsPage != null) settingsPage.onPause();
+    }
+
+    /**
+     * 套用手机（HyperOS）皮肤：系统栏配色 + 视图换肤 + 列表重建。
+     */
+    private void applySkin() {
+        if (statusText == null) return;
+
+        // 系统栏跟随系统深浅（浅色模式用浅色图标）；暗色玻璃固定深色底 + 浅色图标
+        boolean night = (getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        boolean oblique = prefs != null && prefs.isObliqueStyle();
+        getWindow().setStatusBarColor(getColor(oblique ? R.color.oblique_bg : R.color.md_surface));
+        getWindow().setNavigationBarColor(getColor(oblique ? R.color.oblique_bg : R.color.md_surface));
+        setLightStatusBar(!night && !oblique);
+
+        applyViewSkin();
+
+        // 列表行按当前皮肤重建（字符串颜色/卡片形状）
+        renderApps();
+        renderRecent();
+        if (devicePanel != null && devicePanel.getVisibility() == View.VISIBLE) {
+            renderPairedDevices();
+        }
+        renderDeviceInfo();
+        // 分区标题配色（暗色玻璃下用更暗的灰，保持层次）
+        int labelColor = getColor(obliqueUi ? R.color.oblique_dim : R.color.md_on_surface_variant);
+        for (int id : new int[]{R.id.label_recent, R.id.label_apps}) {
+            TextView l = findViewById(id);
+            if (l != null) l.setTextColor(labelColor);
+        }
+        // 底部 Tab 栏与三个内嵌页换肤放在最后，覆盖上面的通用设置
+        if (bottomTabBar != null) bottomTabBar.skin(oblique);
+        skinRequestsLogsPage(oblique);
+        // 账号 / 设置内嵌页：系统栏由上面统一设置，这里只处理页面自身的配色
+        if (accountPage != null) accountPage.applyTheme(oblique);
+        if (settingsPage != null) settingsPage.applySettingsTheme();
+        // 用户中心设备绑定页（覆盖层）：顶栏、网页底色、底部信息浮窗两套主题换肤
+        if (bindWebPage != null) bindWebPage.applyTheme(oblique);
+    }
+
+    /** 「请求&日志」内嵌页按当前 UI 风格换肤：文字、分隔线、清空按钮与筛选按钮。 */
+    private void skinRequestsLogsPage(boolean oblique) {
+        if (requestsLogsPage == null) return;
+        TextView titleReq = findViewById(R.id.tab_requests_title);
+        TextView titleLog = findViewById(R.id.tab_log_title);
+        TextView count = findViewById(R.id.requests_count);
+        TextView empty = findViewById(R.id.requests_empty);
+        View divider = findViewById(R.id.tab_requests_divider);
+        Button clear = findViewById(R.id.btn_clear_requests);
+        Button devBtn = findViewById(R.id.btn_deviceinfo);
+        if (oblique) {
+            int ink = getColor(R.color.oblique_ink);
+            int dim = getColor(R.color.oblique_dim);
+            titleReq.setTextColor(ink);
+            titleLog.setTextColor(ink);
+            count.setTextColor(dim);
+            empty.setTextColor(dim);
+            divider.setBackgroundColor(getColor(R.color.oblique_line));
+            if (logText != null) logText.setTextColor(ink);
+            skinObliqueButton(clear, false);
+            if (devBtn != null) skinObliqueButton(devBtn, false);
+        } else {
+            titleReq.setTextColor(getColor(R.color.md_on_surface));
+            titleLog.setTextColor(getColor(R.color.md_on_surface));
+            count.setTextColor(getColor(R.color.md_on_surface_variant));
+            empty.setTextColor(getColor(R.color.md_on_surface_variant));
+            divider.setBackgroundColor(getColor(R.color.md_outline));
+            if (logText != null) logText.setTextColor(getColor(R.color.md_log_text));
+            skinButton(clear, BTN_OUTLINED);
+            if (devBtn != null) skinButton(devBtn, BTN_OUTLINED);
+        }
+        // 全屏日志按钮跟随主题换肤，全屏查看层本身统一按黑屏处理
+        if (btnLogFullscreen != null) {
+            if (oblique) skinObliqueButton(btnLogFullscreen, false);
+            else skinButton(btnLogFullscreen, BTN_OUTLINED);
+        }
+        skinLogFullscreen(oblique);
+        applyReqFilterSkin();
+    }
+
+    /** 兼容 API 26~35 的状态栏浅色图标切换。 */
+    private void setLightStatusBar(boolean light) {
+        View decor = getWindow().getDecorView();
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                c.setSystemBarsAppearance(
+                        light ? android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS : 0,
+                        android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+            }
+        } else {
+            int flags = decor.getSystemUiVisibility();
+            if (light) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            else flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            decor.setSystemUiVisibility(flags);
+        }
+    }
+
+    /** 取资源色（统一入口，原 MD3 双模式已移除，仅返回手机色）。 */
+    private int tc(int phoneColorRes, int wearColorRes) {
+        return getColor(phoneColorRes);
+    }
+
+    /** 取资源 drawable（统一入口，仅返回手机版）。 */
+    private int bgr(int phoneDrawableRes, int wearDrawableRes) {
+        return phoneDrawableRes;
+    }
+
+    /** 当前主题色（强调色，两个 UI 风格通用）。固定为蓝色。 */
+    private int accent() {
+        return 0xFF3D7DFE;
+    }
+
+    /** 强调色之上的对比文字色：深色强调用白，浅色强调用深色。 */
+    private int onAccent() {
+        int c = accent();
+        int r = (c >> 16) & 0xff, g = (c >> 8) & 0xff, b = c & 0xff;
+        double lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        return lum < 150 ? 0xFFFFFFFF : 0xFF0A0A0F;
+    }
+
+    private static final int BTN_TONAL = 0;
+    private static final int BTN_FILLED = 1;
+    private static final int BTN_OUTLINED = 2;
+
+    /** 按角色为按钮换肤（手机 HyperOS 风格），强调色随主题色变化。 */
+    private void skinButton(Button b, int kind) {
+        if (b == null) return;
+        android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+        d.setCornerRadius(dp(12));
+        switch (kind) {
+            case BTN_FILLED:
+                d.setColor(accent());
+                b.setBackground(d);
+                b.setTextColor(onAccent());
+                break;
+            case BTN_OUTLINED:
+                d.setColor(0);
+                d.setStroke(Math.max(1, dp(1)), accent());
+                b.setBackground(d);
+                b.setTextColor(accent());
+                break;
+            default:
+                b.setBackgroundResource(R.drawable.btn_tonal);
+                b.setTextColor(accent());
+                break;
+        }
+        b.setMinHeight(0);
+    }
+
+    /**
+     * 遍历并换肤主要视图（首页 + 设备面板）。
+     * 手机模式恢复原 HyperOS 皮肤，手表模式套用 Wear OS MD3（黑底 / 淡紫 / 超大圆角 / 药丸）。
+     */
+    private void applyViewSkin() {
+        boolean w = false;
+
+        // 根容器背景：随主题（纯色 / 自定义背景图，未选图自动回退纯色）
+        ThemeManager.applyBackground(this, findViewById(R.id.root));
+
+        obliqueUi = prefs != null && prefs.isObliqueStyle();
+        if (obliqueUi) {
+            applyObliqueSkin();   // 内含首页 root 与设备选择面板（扫描页）背景
+            return;
+        }
+
+        // 标题栏：左对齐标题
+        TextView titleApp = findViewById(R.id.title_app);
+        titleApp.setTextColor(getColor(R.color.md_on_surface));
+        titleApp.setTextSize(24);
+        titleApp.setGravity(Gravity.START);
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) titleApp.getLayoutParams();
+        lp.width = 0;
+        lp.weight = 1f;
+        titleApp.setLayoutParams(lp);
+
+        // 连接状态 / 统计
+        statusText.setTextColor(accent());
+        statsText.setTextColor(tc(R.color.md_on_surface_variant, R.color.md3_wear_on_surface_variant));
+
+        // Hero 连接卡片
+        heroCard.setBackgroundResource(bgr(R.drawable.hero_card_bg, R.drawable.md3_wear_card_high));
+        heroTitle.setTextColor(tc(R.color.md_on_primary_container, R.color.md3_wear_on_surface));
+        heroSubtitle.setTextColor(tc(R.color.md_on_primary_container, R.color.md3_wear_on_surface_variant));
+        findViewById(R.id.hero_icon_tile).setBackgroundResource(
+                bgr(R.drawable.hero_icon_tile, R.drawable.md3_wear_tile));
+        android.widget.ImageView heroIcon = findViewById(R.id.hero_icon);
+        heroIcon.setImageTintList(android.content.res.ColorStateList.valueOf(
+                getColor(w ? R.color.md3_wear_on_primary : R.color.md_on_primary)));
+        heroPill.setBackgroundResource(bgr(R.drawable.hero_pill_bg, R.drawable.md3_wear_chip));
+        skinButton(heroScanBtn, BTN_FILLED);
+        skinButton(heroDisconnectBtn, BTN_OUTLINED);
+        heroManualMacHint.setTextColor(tc(R.color.md_primary, R.color.md3_wear_primary));
+        skinButton(heroCancelBtn, BTN_OUTLINED);
+        heroContinue.setBackgroundResource(bgr(R.drawable.btn_outlined, R.drawable.md3_wear_pill));
+        heroContinueText.setTextColor(tc(R.color.md_on_surface, R.color.md3_wear_on_surface));
+
+        // 刷新应用 / 切换设备 / 刷新设备信息
+        skinButton(refreshAppsBtn, BTN_TONAL);
+        if (btnSwitchDevice != null) skinButton(btnSwitchDevice, BTN_OUTLINED);
+        skinButton(refreshInfoBtn, BTN_OUTLINED);
+
+        // 设备信息（已内联到 Hero 连接卡片内，文字色用卡片容器上的 "on_primary_container"）
+        infoTitle.setTextColor(tc(R.color.md_on_primary_container, R.color.md3_wear_on_primary_container));
+        ((TextView) findViewById(R.id.info_name_label))
+                .setTextColor(tc(R.color.md_on_primary_container, R.color.md3_wear_on_primary_container));
+        ((TextView) findViewById(R.id.info_battery_label))
+                .setTextColor(tc(R.color.md_on_primary_container, R.color.md3_wear_on_primary_container));
+        infoNameText.setTextColor(tc(R.color.md_on_primary_container, R.color.md3_wear_on_primary_container));
+        infoBatteryText.setTextColor(tc(R.color.md_on_primary_container, R.color.md3_wear_on_primary_container));
+
+        // 快速绑定卡片（MingChengAPI）：与提示卡片同款容器
+        View bindCard = findViewById(R.id.bind_card);
+        bindCard.setBackgroundResource(bgr(R.drawable.card_bg, R.drawable.md3_wear_card));
+        ((TextView) findViewById(R.id.bind_title))
+                .setTextColor(tc(R.color.md_on_surface, R.color.md3_wear_on_surface));
+        ((TextView) findViewById(R.id.bind_subtitle))
+                .setTextColor(tc(R.color.md_on_surface_variant, R.color.md3_wear_on_surface_variant));
+        ((TextView) findViewById(R.id.bind_go)).setTextColor(accent());
+        ((android.widget.ImageView) findViewById(R.id.bind_icon)).setImageTintList(
+                android.content.res.ColorStateList.valueOf(
+                        getColor(w ? R.color.md3_wear_on_primary : R.color.md_on_primary)));
+
+        // 使用提示卡片
+        tipsCard.setBackgroundResource(bgr(R.drawable.card_bg, R.drawable.md3_wear_card));
+        ((TextView) findViewById(R.id.tips_title))
+                .setTextColor(accent());
+        ((TextView) findViewById(R.id.tips_state))
+                .setTextColor(tc(R.color.md_on_surface, R.color.md3_wear_on_surface));
+        ((TextView) findViewById(R.id.tips_faq_title))
+                .setTextColor(tc(R.color.md_on_surface_variant, R.color.md3_wear_on_surface_variant));
+        ((TextView) findViewById(R.id.tips_faq1))
+                .setTextColor(tc(R.color.md_on_surface, R.color.md3_wear_on_surface));
+        ((TextView) findViewById(R.id.tips_faq2))
+                .setTextColor(tc(R.color.md_on_surface, R.color.md3_wear_on_surface));
+
+        // 分区标题
+        ((TextView) findViewById(R.id.label_recent))
+                .setTextColor(tc(R.color.md_on_surface_variant, R.color.md3_wear_primary));
+        ((TextView) findViewById(R.id.label_apps))
+                .setTextColor(tc(R.color.md_on_surface_variant, R.color.md3_wear_primary));
+
+        // 请求数徽标与「任务正在处理」标签（已随请求列表移入「请求&日志」Tab 页）
+        ((TextView) findViewById(R.id.req_entry_count)).setTextColor(accent());
+        ((TextView) findViewById(R.id.req_processing)).setTextColor(accent());
+
+        // 设备选择面板（背景随主题，与首页保持一致）
+        ThemeManager.applyBackground(this, devicePanel);
+        ((TextView) findViewById(R.id.panel_title_text))
+                .setTextColor(tc(R.color.md_on_surface, R.color.md3_wear_primary));
+        ((TextView) findViewById(R.id.panel_paired_label))
+                .setTextColor(tc(R.color.md_on_surface_variant, R.color.md3_wear_primary));
+        ((TextView) findViewById(R.id.panel_nearby_label))
+                .setTextColor(tc(R.color.md_on_surface_variant, R.color.md3_wear_primary));
+        findViewById(R.id.panel_divider)
+                .setBackgroundColor(tc(R.color.md_outline, R.color.md3_wear_outline));
+        recolorRowAction(panelRescanBtn, accent());
+        skinScanAllSwitch(tc(R.color.md_on_surface_variant, R.color.md3_wear_on_surface_variant),
+                getColor(R.color.md_primary), 0x663D7DFE, 0x44888888);
+    }
+
+    // ==================== 暗色玻璃皮肤 ====================
+
+    /**
+     * 暗色玻璃风格：深色半透明玻璃卡片 + 粉红强调 + 等宽数字 + 斜切按钮。
+     * 纯色主题时切换到深色底；自定义背景图时保留图片，玻璃卡片直接叠在模糊图上。
+     */
+    private void applyObliqueSkin() {
+        final int ink = getColor(R.color.oblique_ink);
+        final int dim = getColor(R.color.oblique_dim);
+        final int line = getColor(R.color.oblique_line);
+        final int lime = accent();
+        // 磨砂面板：半透明深色，让模糊背板透出（模糊透明背景）
+        final int panel = getColor(R.color.oblique_panel_frost);
+        final int panel2 = getColor(R.color.oblique_panel2_frost);
+        final float cut = dp(16);
+        // 切角卡片：Hero / 提示 / 入口
+        CutCornerDrawable card = new CutCornerDrawable(panel, line, dp(1), cut);
+
+        // 模糊透明背景：纯色模式用深色对角渐变模拟磨砂背板；
+        // 自定义背景图（MODE_CUSTOM）时由 ThemeManager 透出模糊图，这里不改 root
+        boolean customBg = ThemeManager.MODE_CUSTOM.equals(prefs.getThemeMode());
+        if (!customBg) {
+            findViewById(R.id.root).setBackground(ThemeManager.createObliqueBackdrop(this));
+        }
+        // 设备选择面板（扫描页）：背景与首页一致，纯色用深色渐变，自定义图透出模糊图，
+        // 避免被 applyBackground 刷成浅色 md_surface 导致倾斜几何风格「漏」在扫描页
+        if (customBg) {
+            ThemeManager.applyBackground(this, devicePanel);
+        } else {
+            devicePanel.setBackground(ThemeManager.createObliqueBackdrop(this));
+        }
+
+        // 标题栏：标题左对齐，右上角「设备日志」改为斜切次级按钮（设置仅由底栏进入）
+        TextView titleApp = findViewById(R.id.title_app);
+        titleApp.setTextColor(ink);
+        titleApp.setTextSize(21);
+        titleApp.setGravity(Gravity.START);
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) titleApp.getLayoutParams();
+        lp.width = 0;
+        lp.weight = 1f;
+        titleApp.setLayoutParams(lp);
+        skinObliqueButton((Button) findViewById(R.id.btn_logs), false);
+        skinObliqueButton((Button) findViewById(R.id.btn_install), false);
+        // Eclipse / Eternal 入口：长条主按钮（accent 填充）
+        skinObliqueButton((Button) findViewById(R.id.btn_eclipse), true);
+        skinObliqueButton((Button) findViewById(R.id.btn_eternal), true);
+
+        statusText.setTextColor(lime);
+        statsText.setTextColor(dim);
+
+        // Hero 连接卡片：切角卡片 + 蓝色方形图标块 + 状态斜切胶囊
+        heroCard.setBackground(card);
+        heroTitle.setTextColor(ink);
+        heroSubtitle.setTextColor(dim);
+        heroPill.setBackground(new SlantDrawable(panel2, line, dp(1)));
+        // 图标块改为方形（直角蓝色方块），不再用斜切平行四边形
+        android.graphics.drawable.GradientDrawable iconTile =
+                new android.graphics.drawable.GradientDrawable();
+        iconTile.setColor(lime);
+        iconTile.setCornerRadius(0f);
+        findViewById(R.id.hero_icon_tile).setBackground(iconTile);
+        ((ImageView) findViewById(R.id.hero_icon)).setImageTintList(
+                android.content.res.ColorStateList.valueOf(onAccent()));
+        skinObliqueButton(heroScanBtn, true);
+        skinObliqueButton(heroDisconnectBtn, false);
+        heroManualMacHint.setTextColor(accent());
+        skinObliqueButton(heroCancelBtn, false);
+        heroContinue.setBackground(new SlantDrawable(panel2, line, dp(1)));
+        heroContinueText.setTextColor(ink);
+
+        skinObliqueButton(refreshAppsBtn, false);
+        if (btnSwitchDevice != null) skinObliqueButton(btnSwitchDevice, false);
+        skinObliqueButton(refreshInfoBtn, false);
+
+        // 设备信息：小号大写标签 + 等宽数值（电量用石灰强调）
+        infoTitle.setTextColor(dim);
+        infoTitle.setTextSize(11);
+        infoTitle.setText(uppercaseLabel(getString(R.string.section_device_info)));
+        TextView nameLabel = findViewById(R.id.info_name_label);
+        TextView battLabel = findViewById(R.id.info_battery_label);
+        for (TextView t : new TextView[]{nameLabel, battLabel}) {
+            t.setTextColor(dim);
+            t.setTextSize(11);
+            t.setAlpha(1f);
+        }
+        for (TextView t : new TextView[]{infoNameText, infoBatteryText}) {
+            t.setTextColor(ink);
+            t.setTextSize(14);
+            t.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
+        }
+        infoBatteryText.setTextColor(lime);
+        View infoDivider = findViewById(R.id.info_divider);
+        if (infoDivider != null) infoDivider.setBackgroundColor(line);
+
+        // 快速绑定卡片（MingChengAPI）：切角卡片 + 方形蓝色图标块
+        View bindCard = findViewById(R.id.bind_card);
+        bindCard.setBackground(new CutCornerDrawable(panel, line, dp(1), cut));
+        ((TextView) findViewById(R.id.bind_title)).setTextColor(ink);
+        ((TextView) findViewById(R.id.bind_subtitle)).setTextColor(dim);
+        ((TextView) findViewById(R.id.bind_go)).setTextColor(lime);
+        android.graphics.drawable.GradientDrawable bindTile =
+                new android.graphics.drawable.GradientDrawable();
+        bindTile.setColor(lime);
+        bindTile.setCornerRadius(0f);
+        findViewById(R.id.bind_icon_tile).setBackground(bindTile);
+        ((ImageView) findViewById(R.id.bind_icon)).setImageTintList(
+                android.content.res.ColorStateList.valueOf(onAccent()));
+
+        // 使用提示卡片：切角卡片
+        tipsCard.setBackground(new CutCornerDrawable(panel, line, dp(1), cut));
+        ((TextView) findViewById(R.id.tips_title)).setTextColor(ink);
+        ((TextView) findViewById(R.id.tips_state)).setTextColor(dim);
+        ((TextView) findViewById(R.id.tips_faq_title)).setTextColor(dim);
+        ((TextView) findViewById(R.id.tips_faq1)).setTextColor(dim);
+        ((TextView) findViewById(R.id.tips_faq2)).setTextColor(dim);
+        View tipsNotify = findViewById(R.id.tips_notify);
+        if (tipsNotify != null) tipsNotify.setAlpha(0.75f);
+
+        // 分区标题
+        ((TextView) findViewById(R.id.label_recent)).setTextColor(dim);
+        ((TextView) findViewById(R.id.label_apps)).setTextColor(ink);
+
+        // 请求数徽标与「任务正在处理」标签：蓝色 + 斜切标签底（现位于「请求&日志」Tab 页）
+        ((TextView) findViewById(R.id.req_entry_count)).setTextColor(lime);
+        TextView processingTag = (TextView) findViewById(R.id.req_processing);
+        processingTag.setTextColor(lime);
+        processingTag.setBackground(new SlantDrawable(0x223D7DFE, 0x663D7DFE, dp(1)));
+
+        // 快应用搜索框：斜切内嵌框
+        searchApps.setBackground(new SlantDrawable(panel2, line, dp(1)));
+        searchApps.setTextColor(ink);
+        searchApps.setHintTextColor(dim);
+
+        // 设备选择面板（扫描页）：顶栏 / 分区标签 / 重新扫描按钮全部倾斜几何化
+        // 扫描页所有小字统一白色（暗色磨砂底上灰色次级文字可读性差）；仅倾斜几何生效
+        final int white = 0xFFFFFFFF;
+        ((TextView) findViewById(R.id.panel_title_text)).setTextColor(white);
+        ((TextView) findViewById(R.id.panel_paired_label)).setTextColor(white);
+        ((TextView) findViewById(R.id.panel_nearby_label)).setTextColor(white);
+        findViewById(R.id.panel_divider).setBackgroundColor(line);
+        // 返回按钮图标在深色底上改为浅色
+        ((android.widget.ImageButton) findViewById(R.id.panel_back_btn)).setImageTintList(
+                android.content.res.ColorStateList.valueOf(ink));
+        // 「重新扫描」图文按钮改为斜切次级按钮
+        panelRescanBtn.setBackground(new SlantDrawable(panel2, line, dp(1)));
+        panelRescanBtn.setPadding(dp(16), dp(8), dp(16), dp(8));
+        recolorRowAction(panelRescanBtn, white);
+        // 右上角「扫描全部设备」：白色小字 + 蓝色开关（暗色下不沿用系统浅色拇指）
+        skinScanAllSwitch(white, lime, 0x663D7DFE, line);
+    }
+
+    /** 小号大写标签（视觉上更接近设计稿的信息栏）。 */
+    private static String uppercaseLabel(String s) {
+        return s == null ? "" : s.toUpperCase(Locale.getDefault());
+    }
+
+    /**
+     * 倾斜几何：把 AuthKey 录入 / 确认对话框整体换肤（扫描页点「连接」后的流程也保持同一风格）。
+     * 经典主题下不做任何处理。窗口背景透明，圆角由根布局提供，这里换成半透明磨砂切角面板。
+     */
+    private void skinObliqueDialog(View root) {
+        if (root == null || prefs == null || !prefs.isObliqueStyle()) return;
+        final int ink = getColor(R.color.oblique_ink);
+        final int dim = getColor(R.color.oblique_dim);
+        final int line = getColor(R.color.oblique_line);
+        // 弹窗主体用不透明实色，不透出后面的模糊背景
+        final int panel = getColor(R.color.oblique_panel);
+        final int panel2 = getColor(R.color.oblique_panel2);
+        root.setBackground(new CutCornerDrawable(panel, line, dp(1), dp(16)));
+        skinDialogChild(root, ink, dim, line, panel2);
+    }
+
+    /** 递归换肤对话框内的文本 / 输入框 / 按钮。 */
+    private void skinDialogChild(View v, int ink, int dim, int line, int panel2) {
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) skinDialogChild(g.getChildAt(i), ink, dim, line, panel2);
+        }
+        if (v instanceof EditText) {
+            EditText e = (EditText) v;
+            e.setBackground(new SlantDrawable(panel2, line, dp(1)));
+            e.setTextColor(ink);
+            e.setHintTextColor(dim);
+            // 暗色下显式指定选中高亮与文字光标，避免继承浅色主题的浅光标
+            e.setHighlightColor(0x663D7DFE);
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                android.graphics.drawable.GradientDrawable cursor =
+                        new android.graphics.drawable.GradientDrawable();
+                cursor.setSize(Math.max(1, dp(2)), (int) e.getTextSize());
+                cursor.setColor(0xFF3D7DFE);
+                e.setTextCursorDrawable(cursor);
+            }
+        } else if (v instanceof Button) {
+            Button b = (Button) v;
+            int id = b.getId();
+            boolean primary = id == R.id.dlg_connect || id == R.id.dlg_confirm_ok
+                    || id == R.id.btn_bind_onekey || id == R.id.dlg_crash_share;
+            boolean faint = id == R.id.dlg_cancel || id == R.id.dlg_confirm_cancel
+                    || id == R.id.dlg_confirm_neutral
+                    || id == R.id.dlg_crash_view || id == R.id.dlg_crash_ignore;
+            if (faint) {
+                // 取消：仅改文字色，保持无边框文本按钮观感
+                b.setTextColor(dim);
+            } else {
+                b.setBackground(new SlantDrawable(
+                        primary ? accent() : panel2,
+                        primary ? 0 : line,
+                        primary ? 0 : dp(1)));
+                b.setTextColor(primary ? onAccent() : ink);
+            }
+            b.setAllCaps(false);
+            b.setMinHeight(0);
+        } else if (v instanceof TextView) {
+            TextView t = (TextView) v;
+            // 标题（大字号/加粗）用亮色，其余说明文字用次级色
+            boolean title = t.getTextSize() >= getResources().getDisplayMetrics().scaledDensity * 18
+                    || t.getTypeface() != null && t.getTypeface().isBold();
+            t.setTextColor(title ? ink : dim);
+        }
+    }
+
+    /** 倾斜几何按钮：primary=蓝色斜切主按钮（深色字），否则为斜切次级按钮。 */
+    private void skinObliqueButton(Button b, boolean primary) {
+        if (b == null) return;
+        int fill = primary ? accent() : getColor(R.color.oblique_panel2_frost);
+        int stroke = primary ? 0 : getColor(R.color.oblique_line);
+        b.setBackground(new SlantDrawable(fill, stroke, primary ? 0 : dp(1)));
+        b.setTextColor(primary ? getColor(R.color.oblique_on_accent) : getColor(R.color.oblique_ink));
+        b.setMinHeight(0);
+        b.setMinWidth(0);
+        // 斜框两侧各被斜切吃掉约 30% 高度的水平宽度，加大水平 padding 保证文字落在框内
+        b.setPadding(dp(16), b.getPaddingTop(), dp(16), b.getPaddingBottom());
+    }
+
+
+    /** 面板顶部「重新扫描」图文按钮的图标与文字换肤（默认主题色）。 */
+    private void recolorRowAction(ViewGroup container) {
+        recolorRowAction(container, accent());
+    }
+
+    /** 面板顶部图文按钮换肤（指定颜色）。 */
+    private void recolorRowAction(ViewGroup container, int color) {
+        if (container == null) return;
+        for (int i = 0; i < container.getChildCount(); i++) {
+            View c = container.getChildAt(i);
+            if (c instanceof android.widget.ImageView) {
+                ((android.widget.ImageView) c).setImageTintList(
+                        android.content.res.ColorStateList.valueOf(color));
+            } else if (c instanceof TextView) {
+                ((TextView) c).setTextColor(color);
+            }
+        }
+    }
+
+    /** 扫描页右上角「扫描全部设备」开关换肤：文字色 + 开关拇指/轨道（轨道按选中态分色）。 */
+    private void skinScanAllSwitch(int labelColor, int thumb, int trackOn, int trackOff) {
+        if (panelScanAllLabel != null) panelScanAllLabel.setTextColor(labelColor);
+        if (panelScanAllSwitch == null) return;
+        panelScanAllSwitch.setThumbTintList(android.content.res.ColorStateList.valueOf(thumb));
+        panelScanAllSwitch.setTrackTintList(new android.content.res.ColorStateList(
+                new int[][] { new int[]{android.R.attr.state_checked}, new int[]{} },
+                new int[] { trackOn, trackOff }));
     }
 
     // ==================== 返回键拦截 ====================
 
-    /** 面板打开时，返回键 = 关闭面板回到首页；否则正常退出。 */
+    /** 返回键优先级：绑定完成确认框 → 设备绑定页 → 全屏日志 → 扫描面板 → 账号页网页回退 → 非首页 Tab 回首页 → 退出。 */
     @Override
     public void onBackPressed() {
-        if (panelOpen && devicePanel != null && devicePanel.getVisibility() == View.VISIBLE) {
+        if (bindDoneDialog != null && bindDoneDialog.isShowing()) {
+            // 「绑定是否已完成」确认框：返回键先关闭它（不重复弹、不直接退出 Activity）
+            bindDoneDialog.dismiss();
+        } else if (bindWebLayer != null && bindWebLayer.getVisibility() == View.VISIBLE) {
+            if (bindWebPage != null && bindWebPage.onBackPressed()) {
+                // WebView 内部回退（浏览历史），不关闭绑定页
+            } else {
+                closeBindWeb();
+            }
+        } else if (logFullscreen != null && logFullscreen.getVisibility() == View.VISIBLE) {
+            closeLogFullscreen();
+        } else if (panelOpen && devicePanel != null && devicePanel.getVisibility() == View.VISIBLE) {
             closeDevicePanel();
+        } else if (currentTab == BottomTabBar.TAB_ACCOUNT && accountPage != null
+                && accountPage.onBackPressed()) {
+            // WebView 内部回退（浏览历史），不离开账号页
+        } else if (currentTab != BottomTabBar.TAB_HOME) {
+            switchTab(BottomTabBar.TAB_HOME, true);
         } else {
             super.onBackPressed();
         }
@@ -327,8 +1489,8 @@ public class MainActivity extends Activity implements
 
     /**
      * 根据是否已连接刷新 Hero 卡片的外观：
-     *  - 未连接：显示「未连接」灰色药丸、MAC 输入与「扫描 / 连接」按钮；
-     *  - 已连接：显示「已连接」绿色药丸与「断开」按钮，隐藏 MAC 输入。
+     *  - 未连接：显示「未连接」灰色药丸、单个长条「扫描设备」按钮与手动输入 MAC 小字；
+     *  - 已连接：显示「已连接」绿色药丸与「断开」按钮，隐藏未连接操作区。
      */
     private void updateHeroStatus(boolean connected) {
         if (heroCard == null) return;
@@ -336,15 +1498,17 @@ public class MainActivity extends Activity implements
         if (heroConnecting != null) heroConnecting.setVisibility(View.GONE);
         if (connected) {
             heroPill.setText(R.string.hero_status_on);
-            heroPill.setTextColor(getColor(R.color.md_success));
+            heroPill.setTextColor(obliqueUi ? accent() : getColor(R.color.md_success));
             heroTitle.setText(connectedName.isEmpty() ? getString(R.string.hero_status_on) : connectedName);
             heroSubtitle.setText(R.string.hero_connected_hint);
             heroDisconnected.setVisibility(View.GONE);
             heroDisconnectBtn.setVisibility(View.VISIBLE);
             if (heroContinue != null) heroContinue.setVisibility(View.GONE);
         } else {
+            if (deviceInfoCard != null) deviceInfoCard.setVisibility(View.GONE);
+            if (refreshInfoBtn != null) refreshInfoBtn.setVisibility(View.GONE);
             heroPill.setText(R.string.hero_status_off);
-            heroPill.setTextColor(getColor(R.color.md_on_surface_variant));
+            heroPill.setTextColor(getColor(obliqueUi ? R.color.oblique_dim : R.color.md_on_surface_variant));
             heroTitle.setText(R.string.hero_title);
             heroSubtitle.setText(R.string.hero_subtitle);
             heroDisconnected.setVisibility(View.VISIBLE);
@@ -368,7 +1532,7 @@ public class MainActivity extends Activity implements
     private void showConnectingState(String name) {
         if (heroCard == null) return;
         heroPill.setText(R.string.hero_status_connecting);
-        heroPill.setTextColor(getColor(R.color.md_primary));
+        heroPill.setTextColor(accent());
         heroTitle.setText(getString(R.string.hero_connecting,
                 name == null || name.isEmpty() ? getString(R.string.hero_status_off) : name));
         heroSubtitle.setText(R.string.hero_connecting_hint);
@@ -378,36 +1542,73 @@ public class MainActivity extends Activity implements
         if (heroConnecting != null) heroConnecting.setVisibility(View.VISIBLE);
     }
 
-    /** 连接中取消：断开会话并回到未连接态（兜底复位 Hero，避免进度条停留）。 */
+    /** 连接中取消：断开当前活动设备并回到未连接态（兜底复位 Hero，避免进度条停留）。 */
     private void cancelConnection() {
-        log("用户取消连接");
-        if (session != null) session.disconnect();
-        // 主动取消：立即停止保活服务与通知栏
-        cn.b4qaq.simplefetchdroid.service.KeepAliveService.stop(this);
-        connectedMac = "";
-        connectedName = "";
-        sConnectedMac = "";
-        sConnectedName = "";
+        log("用户取消连接: " + connectedName);
+        disconnectDevice(sActiveMac, true);
         setStatus("已断开");
-        updateHeroStatus(false); // onDisconnected 也会复位，这里兜底确保退出连接中态
+        updateHeroStatus(false);
     }
 
-    /** 「获取AuthKey」：弹窗确认后跳转浏览器打开 AuthKey 获取工具页。 */
-    private void openAuthKeyTool() {
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.authkey_tool_title)
-                .setMessage(R.string.authkey_tool_msg)
-                .setPositiveButton(R.string.confirm, (d, w) -> {
-                    try {
-                        Intent i = new Intent(Intent.ACTION_VIEW,
-                                Uri.parse("https://install.azki.ai/authkey-tool"));
-                        startActivity(i);
-                    } catch (Exception e) {
-                        toast("无法打开浏览器: " + e.getMessage());
-                    }
-                })
-                .setNegativeButton(R.string.cancel, null)
-                .show();
+    /** 断开指定设备（用户主动或切换保底）：清理该条目、更新注册表与活动设备。 */
+    private void disconnectDevice(String mac, boolean userInitiated) {
+        DeviceEntry e = sDevices.get(mac);
+        if (e == null) return;
+        e.userDisconnecting = userInitiated;
+        e.autoReconnectActive = false;
+        e.reconnectGen++;
+        // 主动断开也要把该设备的请求统计累计到历史（原异步 onDisconnectedFor 因条目已移除直接 return，
+        // 这段统计之前被跳过，故在此显式补齐）
+        if (e.bridge != null) {
+            prefs.addStats(e.bridge.getTotalRequests(), e.bridge.getOkRequests(), e.bridge.getFailedRequests());
+            e.bridge.shutdown();
+        }
+        if (e.session != null) e.session.disconnect();
+        if (e.ble != null) e.ble.close();
+        sDevices.remove(mac);
+        updatePanelRows();
+        // 若断开的是活动设备，别名切到另一台在线设备或清空
+        if (mac.equals(sActiveMac)) {
+            String next = "";
+            for (DeviceEntry d : sDevices.values()) {
+                if (d.session != null && d.session.isAuthed()) { next = d.mac; break; }
+            }
+            final String nextMac = next;
+            runOnUiThread(() -> {
+                applyActiveAliases(nextMac.isEmpty() ? "" : nextMac);
+                if (nextMac.isEmpty()) {
+                    // 无其它在线设备：完整复位到「未连接 / 连接设置页」，避免 Hero 仍停留已连接态
+                    setStatus("已断开");
+                    hideConnAlert();
+                    updateHeroStatus(false);
+                    sessionStart = 0;
+                    sSessionStart = 0;
+                    if (refreshAppsBtn != null) refreshAppsBtn.setVisibility(View.GONE);
+                    if (btnSwitchDevice != null) btnSwitchDevice.setVisibility(View.GONE);
+                    if (deviceInfoCard != null) deviceInfoCard.setVisibility(View.GONE);
+                    if (refreshInfoBtn != null) refreshInfoBtn.setVisibility(View.GONE);
+                    if (tipsCard != null) tipsCard.setVisibility(View.VISIBLE);
+                } else {
+                    // 切到另一台在线设备：按已连接态刷新 Hero 与各操作区
+                    updateHeroStatus(true);
+                    if (refreshAppsBtn != null) refreshAppsBtn.setVisibility(View.VISIBLE);
+                    if (btnSwitchDevice != null) btnSwitchDevice.setVisibility(View.VISIBLE);
+                    if (deviceInfoCard != null) deviceInfoCard.setVisibility(View.VISIBLE);
+                    if (refreshInfoBtn != null) refreshInfoBtn.setVisibility(View.VISIBLE);
+                    if (tipsCard != null) tipsCard.setVisibility(View.GONE);
+                    setStatus("已连接 · 认证成功");
+                }
+                renderApps();
+                renderDeviceInfo();
+                renderRecent();
+            });
+        }
+        // 无在线设备则停止保活
+        boolean anyOnline = false;
+        for (DeviceEntry d : sDevices.values()) {
+            if (d.session != null && d.session.isAuthed()) { anyOnline = true; break; }
+        }
+        if (!anyOnline) cn.b4qaq.simplefetchdroid.service.KeepAliveService.stop(this);
     }
 
     /** 「或让我们继续」：用上次连接的设备直接重连（AuthKey 已保存则免输入）。 */
@@ -446,8 +1647,9 @@ public class MainActivity extends Activity implements
             return;
         }
         panelOpen = true;
-        // 全屏延伸到状态栏/导航栏区域，并加内边距避让，防止被系统栏遮挡
-        applyPanelFullscreen(true);
+        // 扫描页为全屏覆盖，期间隐藏底部 Tab 栏
+        if (bottomTabBar != null) bottomTabBar.setVisible(false);
+        // 根布局已 fitsSystemWindows，内容自动在状态栏/导航栏下方布局，无需手动全屏延伸
         renderPairedDevices();
         // 底部滑入 + 淡入动画
         int slide = getResources().getDisplayMetrics().heightPixels;
@@ -466,8 +1668,8 @@ public class MainActivity extends Activity implements
     /** 关闭设备选择面板：滑出动画结束后隐藏并还原全屏状态、停止扫描。 */
     private void closeDevicePanel() {
         if (devicePanel.getVisibility() != View.VISIBLE) {
-            applyPanelFullscreen(false);
             panelOpen = false;
+            syncBottomBarVisibility();
             return;
         }
         int slide = getResources().getDisplayMetrics().heightPixels;
@@ -479,47 +1681,14 @@ public class MainActivity extends Activity implements
                 .withEndAction(() -> {
                     devicePanel.setVisibility(View.GONE);
                     devicePanel.setTranslationY(0f);
-                    applyPanelFullscreen(false);
                     panelOpen = false;
+                    syncBottomBarVisibility();
                 })
                 .start();
         ble.stopScan();
+        if (scanStopTask != null) main.removeCallbacks(scanStopTask);
     }
 
-    /** 面板全屏态：进入时让窗口延伸到状态栏/导航栏（状态栏同色无缝），退出时还原并加系统栏内边距避让。 */
-    private void applyPanelFullscreen(boolean enter) {
-        Window w = getWindow();
-        if (enter) {
-            w.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
-        } else {
-            w.clearFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
-        }
-        int sb = enter ? getStatusBarHeight() : 0;
-        int nb = enter ? getNavBarHeight() : 0;
-        if (panelTopBar != null) {
-            panelTopBar.setPadding(panelTopBar.getPaddingLeft(), sb + dp(14),
-                    panelTopBar.getPaddingRight(), panelTopBar.getPaddingBottom());
-        }
-        if (devicePanel != null) {
-            devicePanel.setPadding(0, 0, 0, nb);
-        }
-    }
-
-    /** 状态栏高度（dp），用于面板头部避让。 */
-    private int getStatusBarHeight() {
-        int resId = getResources().getIdentifier("status_bar_height", "dimen", "android");
-        if (resId > 0) return getResources().getDimensionPixelSize(resId);
-        return dp(24);
-    }
-
-    /** 导航栏高度（dp），用于面板底部避让（全面屏手势下通常为 0）。 */
-    private int getNavBarHeight() {
-        int resId = getResources().getIdentifier("navigation_bar_height", "dimen", "android");
-        if (resId > 0) return getResources().getDimensionPixelSize(resId);
-        return 0;
-    }
-
-    /** 面板「+」手动添加：弹输入框输入 MAC，校验后进入 AuthKey 录入。 */
     // ==================== 权限 ====================
 
     private boolean hasPermissions() {
@@ -611,23 +1780,32 @@ public class MainActivity extends Activity implements
             String savedName = prefs.getDeviceName(mac);
             String name = (btName != null && !btName.isEmpty()) ? btName
                     : (savedName != null && !savedName.isEmpty()) ? savedName : mac;
+            // 过滤模式下「已配对设备」区与附近设备使用同一规则：仅显示名称含 Xiaomi / REDMI 的设备；
+            // 开启「扫描全部设备」后两个区域都显示全部
+            if (!scanAllDevices && !isXiaomiOrRedmiName(name)) continue;
             boolean saved = !prefs.getAuthKey(mac).isEmpty();
             addPairedRow(dev, name, mac, isBonded, saved);
             n++;
         }
         if (n == 0) {
-            addEmptyRow(panelPairedList, "已配对设备均为经典蓝牙（耳机/车载），无法用 GATT 连接手环/手表");
+            addEmptyRow(panelPairedList, scanAllDevices
+                    ? "已配对设备均为经典蓝牙（耳机/车载），无法用 GATT 连接手环/手表"
+                    : getString(R.string.panel_paired_filtered_empty));
         } else {
-            log("已加载 " + n + " 台已配对设备（已完成连接的置顶，系统配对 + 应用保存合并）");
+            log("已加载 " + n + " 台已配对设备（已完成连接的置顶，系统配对 + 应用保存合并）"
+                    + (scanAllDevices ? "" : "，已按 Xiaomi / REDMI 过滤"));
         }
     }
 
     /** 在指定容器内显示一行占位提示（无设备时）。 */
     private void addEmptyRow(LinearLayout container, String text) {
+        if (prefs != null) obliqueUi = prefs.isObliqueStyle();
         TextView t = new TextView(this);
         t.setText(text);
         t.setTextSize(13);
-        t.setTextColor(getColor(R.color.md_on_surface_variant));
+        // 扫描页空态小字在倾斜几何下改白色
+        t.setTextColor(obliqueUi ? 0xFFFFFFFF
+                : getColor(R.color.md_on_surface_variant));
         t.setPadding(dp(12), dp(10), dp(12), dp(10));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -670,6 +1848,8 @@ public class MainActivity extends Activity implements
 
     @Override
     public void onScanResult(BluetoothDevice device, String name, int rssi) {
+        // 默认仅显示名称含 Xiaomi / REDMI 的设备（忽略大小写）；开启「扫描全部设备」后不过滤
+        if (!scanAllDevices && !isXiaomiOrRedmiName(name)) return;
         String mac = device.getAddress();
         if (foundDevices.containsKey(mac)) {
             // 已在列表中：若此前无名字而现在广播出了名字，则更新显示
@@ -691,6 +1871,13 @@ public class MainActivity extends Activity implements
         addRow(panelNearbyList, device, name, rssi, false, false);
     }
 
+    /** 设备名是否包含 Xiaomi / REDMI（不区分大小写）。空名称一律不显示。 */
+    private static boolean isXiaomiOrRedmiName(String name) {
+        if (name == null || name.isEmpty()) return false;
+        String n = name.toLowerCase(Locale.ROOT);
+        return n.contains("xiaomi") || n.contains("redmi");
+    }
+
     /** 添加「已配对设备」条目（图2 上半）：bonded=系统已配对，saved=应用已保存 AuthKey。 */
     private void addPairedRow(BluetoothDevice device, String name, String mac, boolean bonded, boolean saved) {
         addRow(panelPairedList, device, name, 127, bonded, saved);
@@ -699,6 +1886,7 @@ public class MainActivity extends Activity implements
     /** 通用设备条目构建：渲染到指定容器，点击「连接」进入 AuthKey 录入。 */
     private void addRow(LinearLayout container, BluetoothDevice device, String name, int rssi, boolean bonded, boolean saved) {
         if (container == null) return;
+        if (prefs != null) obliqueUi = prefs.isObliqueStyle();
         String mac = device.getAddress();
         foundDevices.put(mac, device);
 
@@ -716,28 +1904,75 @@ public class MainActivity extends Activity implements
         String rssiText = rssi == 127 ? "直连" : rssi + " dBm";
         label.setText(String.format(Locale.getDefault(), "%s%s\n%s  (%s)", shown, suffix, mac, rssiText));
         label.setTextSize(13);
-        label.setTextColor(getColor(R.color.md_on_surface));
+        // 扫描页设备行文字（名称 + MAC / RSSI 副标题）在倾斜几何下统一白色
+        label.setTextColor(obliqueUi ? 0xFFFFFFFF
+                : tc(R.color.md_on_surface, R.color.md3_wear_on_surface));
         label.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        // 每行连接状态标签（连接中 / 已连接 / 未连接），按注册表实时更新
+        TextView statusTag = new TextView(this);
+        statusTag.setTextSize(11);
+        statusTag.setPadding(dp(6), dp(2), dp(6), dp(2));
+        DeviceEntry de = sDevices.get(mac);
+        String stText, stColor;
+        if (de != null && de.session != null && de.session.isAuthed()) {
+            stText = "已连接"; stColor = "#FF2E7D32";
+        } else if (de != null && de.connecting) {
+            stText = "连接中…"; stColor = "#FF3D7DFE";
+        } else {
+            stText = ""; stColor = "#FF9A9A9E";
+        }
+        statusTag.setText(stText);
+        statusTag.setTextColor(android.graphics.Color.parseColor(stColor));
+        rowStatusTags.put(mac, statusTag);
+
         Button btn = new Button(this, null, 0, R.style.Widget_SFD_Button);
-        btn.setText(saved ? R.string.reconnect : R.string.connect);
-        btn.setOnClickListener(v -> onDeviceConnect(device, shown, saved));
+        btn.setText(de != null && de.session != null && de.session.isAuthed()
+                ? R.string.hero_status_on
+                : (de != null && de.connecting) ? R.string.interrupt_connect
+                : (saved ? R.string.reconnect : R.string.connect));
+        // 连接中：点击中断该设备连接；否则：发起连接/重连
+        btn.setOnClickListener(v -> {
+            DeviceEntry cur = sDevices.get(mac);
+            if (cur != null && cur.connecting) {
+                cancelDeviceConnect(mac);
+            } else {
+                onDeviceConnect(device, shown, saved);
+            }
+        });
+        rowConnectBtns.put(mac, btn);
+        if (obliqueUi) {
+            // 倾斜几何：蓝色斜切主按钮
+            btn.setBackground(new SlantDrawable(accent(), 0, 0));
+            btn.setTextColor(onAccent());
+            btn.setAllCaps(false);
+            btn.setMinWidth(0);
+            btn.setMinHeight(0);
+            btn.setPadding(dp(18), dp(8), dp(18), dp(8));
+        }
 
         row.addView(label);
-        if (saved) {
-            // 已保存 AuthKey：旁边提供「忘记」选项，点击后清空并重新输入
-            TextView forget = new TextView(this);
-            forget.setText(R.string.forget);
-            forget.setTextColor(getColor(R.color.md_primary));
-            forget.setTextSize(13);
-            forget.setPadding(dp(10), dp(8), dp(10), dp(8));
-            forget.setClickable(true);
-            forget.setFocusable(true);
-            forget.setOnClickListener(v -> forgetAuthKey(device, shown));
-            row.addView(forget);
-        }
+        row.addView(statusTag);
+        // 行操作项：未连接显示「忘记」；已连接非当前显示「切换」；已连接且当前显示「[目前]」。
+        // 无论是否 saved 都创建，由 refreshSwitchAction 决定显示内容与点击行为。
+        TextView action = new TextView(this);
+        action.setTextSize(13);
+        action.setPadding(dp(10), dp(8), dp(10), dp(8));
+        action.setTag(mac);
+        action.setClickable(true);
+        action.setFocusable(true);
+        action.setOnClickListener(v -> onRowActionClicked((String) v.getTag()));
+        rowSwitchBtns.put(mac, action);
+        refreshSwitchAction(mac);
+        row.addView(action);
         row.addView(btn);
-        row.setBackgroundResource(bonded ? R.drawable.card_bg_accent : R.drawable.card_bg);
+        if (obliqueUi) {
+            // 倾斜几何：半透明磨砂切角面板，让模糊背板透出
+            row.setBackground(new CutCornerDrawable(getColor(R.color.oblique_panel2_frost),
+                    getColor(R.color.oblique_line), dp(1), dp(12)));
+        } else {
+            row.setBackgroundResource(bgr(bonded ? R.drawable.card_bg_accent : R.drawable.card_bg, R.drawable.md3_wear_card));
+        }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(8);
@@ -749,6 +1984,108 @@ public class MainActivity extends Activity implements
         if (name != null && !name.isEmpty()) {
             log("设备: " + name + suffix + " (" + mac + ")");
         }
+    }
+
+    /** 刷新设备面板所有行的连接状态标签与按钮文字。 */
+    private void updatePanelRows() {
+        if (isFinishing() || isDestroyed()) return;
+        runOnUiThread(() -> {
+            for (String mac : new java.util.ArrayList<>(rowStatusTags.keySet())) {
+                updatePanelRow(mac);
+            }
+        });
+    }
+
+    /** 刷新单行状态；若对应视图不存在则跳过。 */
+    private void updatePanelRow(String mac) {
+        TextView tag = rowStatusTags.get(mac);
+        Button btn = rowConnectBtns.get(mac);
+        DeviceEntry e = sDevices.get(mac);
+        boolean authed = e != null && e.session != null && e.session.isAuthed();
+        boolean connecting = e != null && e.connecting;
+        if (tag != null) {
+            if (authed) {
+                tag.setText("已连接");
+                tag.setTextColor(0xFF2E7D32);
+            } else if (connecting) {
+                tag.setText("连接中…");
+                tag.setTextColor(0xFF3D7DFE);
+            } else {
+                tag.setText("");
+            }
+        }
+        if (btn != null) {
+            btn.setText(authed ? R.string.hero_status_on
+                    : connecting ? R.string.interrupt_connect
+                    : (!prefs.getAuthKey(mac).isEmpty() ? R.string.reconnect : R.string.connect));
+        }
+        refreshSwitchAction(mac);
+    }
+
+    /**
+     * 刷新某设备行的「忘记 / 切换 / 目前」操作项：
+     *  - 已连接且是当前活动设备：显示「[目前]」，灰色不可点；
+     *  - 已连接但非当前：显示「切换」，点击把该设备设为活动设备；
+     *  - 未连接：显示「忘记」（仅已保存 AuthKey 时），点击清空 AuthKey。
+     */
+    private void refreshSwitchAction(String mac) {
+        TextView action = rowSwitchBtns.get(mac);
+        if (action == null) return;
+        DeviceEntry e = sDevices.get(mac);
+        boolean authed = e != null && e.session != null && e.session.isAuthed();
+        boolean isCurrent = mac.equals(sActiveMac);
+        boolean saved = !prefs.getAuthKey(mac).isEmpty();
+        if (authed) {
+            if (isCurrent) {
+                action.setText(R.string.switch_device_current_mark);
+                action.setTextColor(obliqueUi ? 0xFFB9C6DA : 0xFF9AA0A6);
+                action.setClickable(false);
+            } else {
+                action.setText(R.string.switch_device);
+                action.setTextColor(obliqueUi ? 0xFFFFFFFF : getColor(R.color.md_primary));
+                action.setClickable(true);
+            }
+        } else if (saved) {
+            action.setText(R.string.forget);
+            action.setTextColor(obliqueUi ? 0xFFFFFFFF : getColor(R.color.md_primary));
+            action.setClickable(true);
+        } else {
+            action.setText("");
+            action.setClickable(false);
+        }
+    }
+
+    /** 行操作项点击：连接中设备忽略；已连接则切换活动设备；未连接则走忘记。 */
+    private void onRowActionClicked(String mac) {
+        DeviceEntry e = sDevices.get(mac);
+        if (e != null && e.session != null && e.session.isAuthed()) {
+            if (mac.equals(sActiveMac)) return;
+            setActiveDevice(mac);
+            toast(getString(R.string.switch_device_done, e.name == null ? mac : e.name));
+        } else {
+            BluetoothDevice dev = foundDevices.get(mac);
+            if (dev != null) {
+                String nm = prefs.getDeviceName(mac);
+                if (nm == null || nm.isEmpty()) {
+                    nm = dev.getName() != null && !dev.getName().isEmpty() ? dev.getName() : mac;
+                }
+                forgetAuthKey(dev, nm);
+            }
+        }
+        updatePanelRows();
+    }
+
+    /** 设备页「中断连接」：取消指定设备的进行中连接，不影响其它已连接设备。 */
+    private void cancelDeviceConnect(String mac) {
+        DeviceEntry e = sDevices.get(mac);
+        if (e == null) {
+            updatePanelRow(mac);
+            return;
+        }
+        log("中断连接: " + e.name + " (" + mac + ")");
+        disconnectDevice(mac, true);
+        toast("已中断连接: " + e.name);
+        updatePanelRows();
     }
 
     /**
@@ -776,145 +2113,433 @@ public class MainActivity extends Activity implements
         promptAuthKey(device, name);
     }
 
+    /** 录入 AuthKey：弹出 Material Design 3 风格对话框（圆角窗口 + MD3 文本字段 + 文本/填充按钮）。 */
     private void promptAuthKey(BluetoothDevice device, String name) {
         ble.stopScan();
         String saved = prefs.getAuthKey(device.getAddress());
-        EditText input = new EditText(this);
-        input.setHint("32 位十六进制 AuthKey");
-        input.setText(saved);
-        input.setTextSize(14);
 
-        new AlertDialog.Builder(this)
-                .setTitle(name)
-                .setMessage("输入该设备的 AuthKey（小米运动健康 → 设备 → 开发者选项）")
-                .setView(input)
-                .setPositiveButton("连接", (d, w) -> {
-                    String key = input.getText().toString().trim();
-                    if (key.replaceAll("[0-9a-fA-F]", "").replace("0x", "").length() > 0) {
-                        toast("AuthKey 格式不正确（应为 32 位十六进制）");
-                        return;
-                    }
-                    prefs.saveAuthKey(device.getAddress(), key);
-                    doConnect(device, key);
-                })
-                .setNegativeButton("取消", null)
-                .show();
+        Dialog d = new Dialog(this, R.style.AppTheme_Dialog_MD3);
+        View v = getLayoutInflater().inflate(R.layout.dialog_auth_key, null);
+        d.setContentView(v);
+        d.setCanceledOnTouchOutside(true);
+
+        TextView title = v.findViewById(R.id.dlg_title);
+        EditText input = v.findViewById(R.id.dlg_input);
+        Button cancel = v.findViewById(R.id.dlg_cancel);
+        Button connect = v.findViewById(R.id.dlg_connect);
+        Button getKey = v.findViewById(R.id.dlg_get);
+
+        title.setText(name == null || name.isEmpty() ? getString(R.string.panel_title) : name);
+        input.setText(saved);
+        if (saved != null && !saved.isEmpty()) {
+            input.setSelection(saved.length());
+        }
+        input.requestFocus();
+
+        // 「获取 AuthKey」：打开应用内教程页（语雀），底部提供「我已阅读教程并完成操作」按钮，
+        // 点击后切到本地 AuthKey 提取器（assets 中的 HTML，含文件选择区）
+        getKey.setOnClickListener(x -> {
+            d.dismiss();
+            // 暂存目标设备，以便从提取器回传 AuthKey 后弹出「是否连接」确认框
+            pendingAuthKeyDevice = device;
+            pendingAuthKeyName = (name == null || name.isEmpty()) ? device.getAddress() : name;
+            Intent tut = new Intent(this, WebActivity.class);
+            tut.putExtra(WebActivity.EXTRA_URL,
+                    "https://www.yuque.com/xiaozhou-xf0uy/gx8p5n/aatqlffcr3top6x0?#");
+            tut.putExtra(WebActivity.EXTRA_TITLE, getString(R.string.authkey_tutorial_option));
+            tut.putExtra(WebActivity.EXTRA_SHOW_DONE, true);
+            tut.putExtra(WebActivity.EXTRA_DONE_ASSET, "authkey_extractor.html");
+            startActivityForResult(tut, REQ_WEB);
+        });
+
+        cancel.setOnClickListener(x -> d.dismiss());
+        connect.setOnClickListener(x -> {
+            String raw = input.getText().toString().trim();
+            String key = raw.replaceAll("0[xX]", ""); // 允许可选的 0x 前缀
+            if (!key.matches("[0-9a-fA-F]{32}")) {
+                toast(getString(R.string.authkey_format_error));
+                input.setError(getString(R.string.authkey_format_error));
+                return;
+            }
+            prefs.saveAuthKey(device.getAddress(), key);
+            d.dismiss();
+            doConnect(device, key);
+        });
+
+        skinObliqueDialog(v);
+        d.show();
+
+        // 限制弹窗宽度：手机端接近全宽留边距，大屏（平板）封顶 400dp，符合 MD3 对话框观感
+        Window w = d.getWindow();
+        if (w != null) {
+            float density = getResources().getDisplayMetrics().density;
+            int maxWidth = (int) Math.min(
+                    getResources().getDisplayMetrics().widthPixels * 0.92f,
+                    400f * density);
+            w.setLayout(maxWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    /** 接收 AuthKey 提取器回传的剪贴板 AuthKey，弹出「是否使用连接到设备」确认框。 */
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_WEB && resultCode == RESULT_OK && data != null) {
+            String key = data.getStringExtra(WebActivity.EXTRA_AUTHKEY);
+            if (key != null && !key.isEmpty() && pendingAuthKeyDevice != null) {
+                showUseClipboardKeyDialog(key);
+            }
+            return;
+        }
+        // 设置页内嵌后，图片选择 / 裁剪结果统一由本 Activity 接收并转发
+        if (settingsPage != null && settingsPage.onActivityResult(requestCode, resultCode, data)) {
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    /** 弹出确认框（MD3 风格，与连接弹窗一致）：显示剪贴板读到的 AuthKey，询问是否用它连接到目标设备。 */
+    private void showUseClipboardKeyDialog(String key) {
+        final BluetoothDevice dev = pendingAuthKeyDevice;
+        String name = pendingAuthKeyName;
+        if (name == null || name.isEmpty()) name = dev.getAddress();
+
+        Dialog d = new Dialog(this, R.style.AppTheme_Dialog_MD3);
+        View v = getLayoutInflater().inflate(R.layout.dialog_confirm, null);
+        d.setContentView(v);
+        d.setCanceledOnTouchOutside(true);
+
+        TextView title = v.findViewById(R.id.dlg_confirm_title);
+        TextView msg = v.findViewById(R.id.dlg_confirm_msg);
+        Button ok = v.findViewById(R.id.dlg_confirm_ok);
+        Button cancel = v.findViewById(R.id.dlg_confirm_cancel);
+
+        title.setText(R.string.authkey_clipboard_title);
+        msg.setText(getString(R.string.authkey_clipboard_msg, key, name));
+        ok.setText(R.string.authkey_connect);
+        cancel.setText(R.string.cancel);
+
+        ok.setOnClickListener(x -> {
+            d.dismiss();
+            if (dev != null) {
+                prefs.saveAuthKey(dev.getAddress(), key);
+                doConnect(dev, key);
+            }
+        });
+        cancel.setOnClickListener(x -> d.dismiss());
+
+        skinObliqueDialog(v);
+        d.show();
+
+        // 与连接弹窗一致：手机端接近全宽留边距，大屏封顶 400dp
+        Window w = d.getWindow();
+        if (w != null) {
+            float density = getResources().getDisplayMetrics().density;
+            int maxWidth = (int) Math.min(
+                    getResources().getDisplayMetrics().widthPixels * 0.92f,
+                    400f * density);
+            w.setLayout(maxWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
     }
 
     private void doConnect(BluetoothDevice device, String authKey) {
-        // 清理旧会话
-        if (bridge != null) {
-            bridge.shutdown();
-            bridge = null;
-            sBridge = null;
-        }
-        if (session != null) {
-            session.disconnect();
-            session = null;
-            sSession = null;
-        }
-        connectedMac = device.getAddress();
-        connectedName = device.getName() != null ? device.getName() : device.getAddress();
-        // 连接新设备：复位健康度状态（横幅隐藏，等待本次认证后重新评估）
-        appListCount = 0;
-        batteryValue = -1;
-        appListResolved = false;
-        batteryResolved = false;
-        hideConnAlert();
-        sConnectedMac = connectedMac;
-        sConnectedName = connectedName;
-        // 记住此设备（下次启动一键连接），并保存名称供「已配对设备」展示
-        prefs.saveLastDevice(connectedMac, connectedName);
-        prefs.saveDeviceName(connectedMac, connectedName);
-        setStatus("连接中…");
-        showConnectingState(connectedName);
-        log("连接设备: " + connectedName + " (" + connectedMac + ")");
-        // 从设备选择面板发起的连接：关闭面板回到首页（带滑出动画并还原全屏状态）
-        if (devicePanel != null && devicePanel.getVisibility() == View.VISIBLE) {
-            closeDevicePanel();
-        }
-        ble.stopScan();
+        final String mac = device.getAddress();
+        String name = device.getName() != null ? device.getName() : mac;
 
-        session = new DeviceSession(ble, this, authKey);
-        sSession = session;
-        bridge = new SfBridge(session, this);
-        sBridge = bridge;
-        ble.connect(device);
+        // 已在注册表且已认证：不重复连接，只切为活动设备
+        DeviceEntry exist = sDevices.get(mac);
+        if (exist != null && exist.session != null && exist.session.isAuthed()) {
+            log("设备已连接，切换为当前设备: " + exist.name);
+            setActiveDevice(mac);
+            return;
+        }
+        // 串行保底：关闭时先断开其它已连接设备（同一时刻只保留一个）
+        if (!sConcurrent && !sDevices.isEmpty()) {
+            for (DeviceEntry e : new java.util.ArrayList<>(sDevices.values())) {
+                if (e.mac.equals(mac)) continue;
+                if (e.bridge != null) e.bridge.shutdown();
+                if (e.session != null) e.session.disconnect();
+                if (e.ble != null) e.ble.close();
+                sDevices.remove(e.mac);
+            }
+        }
+
+        // 连接中但尚未认证的旧条目：重建（避免残留半连接）
+        if (exist != null) {
+            if (exist.bridge != null) exist.bridge.shutdown();
+            if (exist.session != null) exist.session.disconnect();
+            if (exist.ble != null) exist.ble.close();
+            sDevices.remove(mac);
+        }
+
+        // 新建该设备专属连接：BleClient.listener 直接设为 DeviceSession（底层零改动）
+        BleClient devBle = new BleClient(getApplicationContext(), new DetachedListener());
+        DeviceSession devSession = new DeviceSession(devBle,
+                new TaggedSessionListener(mac, this), authKey);
+        devBle.setListener(devSession); // ★ BLE → 本设备 session 直连
+        SfBridge devBridge = new SfBridge(devSession, new TaggedBridgeListener(mac, this));
+        devBridge.setDeviceLabel(name); // 请求记录标注来源设备
+        DeviceEntry entry = new DeviceEntry(mac, devBle, devSession, devBridge, name);
+        entry.connecting = true;
+        entry.userDisconnecting = false;
+        sDevices.put(mac, entry);
+
+        // 记住此设备（下次启动一键连接），并保存名称供「已配对设备」展示
+        prefs.saveLastDevice(mac, name);
+        prefs.saveDeviceName(mac, name);
+
+        // 切为活动设备（重设所有单槽位别名 + 复位健康度 + 刷新 UI）
+        setActiveDevice(mac);
+        setStatus("连接中…");
+        showConnectingState(name);
+        log("连接设备: " + name + " (" + mac + ")");
+        // ★ v1.5.151：不再关闭设备面板，便于连续连接多台；行状态由 updatePanelRows 刷新
+
+        devBle.connect(device);
     }
 
-    // ==================== BleClient.Listener（转发给 DeviceSession） ====================
+    /** 「切换设备」弹窗：列出已连接/已保存设备，选择后切换为活动设备并刷新其应用列表。 */
+    private void showSwitchDeviceDialog() {
+        final java.util.List<String> macs = new java.util.ArrayList<>();
+        final java.util.List<String> labels = new java.util.ArrayList<>();
+        // 1) 当前已连接的设备（含连接中）优先
+        for (DeviceEntry e : sDevices.values()) {
+            String tag = e.mac.equals(sActiveMac) ? getString(R.string.switch_device_current)
+                    : (e.session != null && e.session.isAuthed()) ? getString(R.string.switch_device_connected)
+                    : "...";
+            macs.add(e.mac);
+            labels.add((e.name == null ? e.mac : e.name) + "  ·  " + tag);
+        }
+        // 2) 已保存 AuthKey / 系统已配对但未连接的设备
+        java.util.LinkedHashSet<String> candidates = new java.util.LinkedHashSet<>();
+        candidates.addAll(prefs.getSavedDeviceMacs());
+        java.util.Set<BluetoothDevice> bonded = ble != null ? ble.getBondedDevices() : null;
+        if (bonded != null) for (BluetoothDevice d : bonded) candidates.add(d.getAddress());
+        for (String mac : candidates) {
+            if (sDevices.containsKey(mac)) continue;
+            String nm = prefs.getDeviceName(mac);
+            if (nm == null || nm.isEmpty()) nm = mac;
+            macs.add(mac);
+            labels.add(nm + "  ·  未连接");
+        }
+        if (macs.isEmpty()) {
+            toast("暂无可切换的设备，请先在设备面板连接");
+            return;
+        }
+        android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<String>(
+                this, android.R.layout.simple_list_item_1, labels) { };
+        new android.app.AlertDialog.Builder(this, R.style.AppTheme_Dialog_MD3_Alert)
+                .setTitle(R.string.switch_device_title)
+                .setAdapter(adapter, (dialog, which) -> {
+                    String target = macs.get(which);
+                    DeviceEntry e = sDevices.get(target);
+                    if (e != null && e.session != null && e.session.isAuthed()) {
+                        // 已连接：切换活动设备；无缓存则拉取列表
+                        setActiveDevice(target);
+                        if (e.apps.isEmpty()) e.session.requestAppList();
+                        toast("已切换到 " + e.name);
+                    } else {
+                        // 未连接：发起连接（面板保持关闭即可，用户在首页查看）
+                        String key = prefs.getAuthKey(target);
+                        BluetoothDevice dev = ble.getRemoteDevice(target);
+                        if (dev == null || key == null || key.isEmpty()) {
+                            toast("该设备无 AuthKey，请在设备面板重新连接");
+                            return;
+                        }
+                        doConnect(dev, key);
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    /**
+     * 仅把单槽位别名（session/bridge/connectedMac/connectedName/sDeviceInfo…）指向指定设备条目，
+     * 不触发 UI 刷新（用于 onCreate 恢复）。活动设备是「当前 UI 正在查看的那台」。
+     */
+    private void applyActiveAliases(String mac) {
+        DeviceEntry e = (mac == null || mac.isEmpty()) ? null : sDevices.get(mac);
+        sActiveMac = (e == null) ? "" : mac;
+        sSession = (e == null) ? null : e.session;
+        sBridge = (e == null) ? null : e.bridge;
+        sConnectedMac = (e == null) ? "" : mac;
+        sConnectedName = (e == null) ? "" : (e.name == null ? "" : e.name);
+        sDeviceInfo = (e == null) ? null : e.info;
+        sSessionStart = 0;
+        session = sSession;
+        bridge = sBridge;
+        connectedMac = sConnectedMac;
+        connectedName = sConnectedName;
+        sessionStart = 0;
+        // 全局健康度与最近应用别名指向活动设备
+        appListCount = (e == null) ? 0 : e.appListCount;
+        batteryValue = (e == null) ? -1 : e.batteryValue;
+        appListResolved = (e == null) ? false : e.appListResolved;
+        batteryResolved = (e == null) ? false : e.batteryResolved;
+        autoReconnectTries = (e == null) ? 0 : e.autoReconnectTries;
+        autoReconnectArmed = (e == null) ? false : e.autoReconnectArmed;
+        autoReconnectActive = (e == null) ? false : e.autoReconnectActive;
+        reconnectGen = (e == null) ? 0 : e.reconnectGen;
+        apps.clear();
+        if (e != null) apps.putAll(e.apps);
+    }
+
+    /** 切换活动设备：重设别名 + 复位健康度视图 + 全量刷新 UI 与面板行状态。 */
+    private void setActiveDevice(String mac) {
+        applyActiveAliases(mac);
+        if (isFinishing() || isDestroyed()) return;
+        runOnUiThread(() -> {
+            hideConnAlert();
+            if (session != null && session.isAuthed()) {
+                updateHeroStatus(true);
+                if (refreshAppsBtn != null) refreshAppsBtn.setVisibility(View.VISIBLE);
+                if (btnSwitchDevice != null) btnSwitchDevice.setVisibility(View.VISIBLE);
+                if (deviceInfoCard != null) deviceInfoCard.setVisibility(View.VISIBLE);
+                if (refreshInfoBtn != null) refreshInfoBtn.setVisibility(View.VISIBLE);
+                if (tipsCard != null) tipsCard.setVisibility(View.GONE);
+            } else if (session != null && session.getState() != DeviceSession.State.DISCONNECTED) {
+                showConnectingState(connectedName);
+            } else {
+                updateHeroStatus(false);
+            }
+            renderApps();
+            renderDeviceInfo();
+            renderRecent();
+            updatePanelRows();
+        });
+    }
+
+    // ==================== BleClient.Listener（仅扫描器；设备连接由 entry.ble→session 直连） ====================
 
     @Override
     public void onConnected(String deviceName) {
-        if (session != null) session.onConnected(deviceName);
-        runOnUiThread(() -> setStatus("已连接 · 会话握手中"));
+        // 扫描器不会触发；设备连接回调由各 DeviceSession 直接接收
     }
 
-    @Override
-    public void onDisconnected() {
-        // 复位会话状态机（不递归回调自身）；保活服务由其 15 秒自检自动停止
-        if (session != null) session.onBleDisconnected();
+    /** 某台设备断开（由 TaggedSessionListener 转发，带 MAC）。 */
+    private void onDisconnectedFor(String mac) {
+        DeviceEntry e = sDevices.get(mac);
+        if (e == null) return;
+        // 复位该设备会话状态机（DeviceSession.onDisconnected 内部已调 onBleDisconnected）
+        e.connecting = false;
+        boolean wasActive = mac.equals(sActiveMac);
+
+        // 自动重连决策（按设备独立）
+        boolean armed = e.autoReconnectArmed;
+        boolean user = e.userDisconnecting;
+        e.userDisconnecting = false;
+        if (user) {
+            e.autoReconnectArmed = false;
+            e.autoReconnectActive = false;
+            e.autoReconnectTries = 0;
+        } else if (armed && prefs.isAutoReconnectEnabled()) {
+            e.autoReconnectActive = true;
+            e.reconnectGen++;
+            scheduleAutoReconnect(mac, e.reconnectGen);
+        } else {
+            e.autoReconnectArmed = false;
+            e.autoReconnectActive = false;
+        }
+
+        // 统计累计到历史
+        if (e.bridge != null) {
+            prefs.addStats(e.bridge.getTotalRequests(), e.bridge.getOkRequests(), e.bridge.getFailedRequests());
+            e.bridge.shutdown();
+        }
+        e.appListCount = 0;
+        e.batteryValue = -1;
+        e.appListResolved = false;
+        e.batteryResolved = false;
+
+        final boolean active = wasActive;
         runOnUiThread(() -> {
-            setStatus("已断开");
-            if (bridge != null) bridge.shutdown();
-            appListCount = 0;
-            batteryValue = -1;
-            appListResolved = false;
-            batteryResolved = false;
-            hideConnAlert();
-            updateHeroStatus(false);
-            log("设备连接已断开");
-            persistStats();
-            sessionStart = 0;
-            sSessionStart = 0;
-            if (refreshAppsBtn != null) refreshAppsBtn.setVisibility(View.GONE);
-            if (deviceInfoCard != null) deviceInfoCard.setVisibility(View.GONE);
-            if (refreshInfoBtn != null) refreshInfoBtn.setVisibility(View.GONE);
-            if (tipsCard != null) tipsCard.setVisibility(View.VISIBLE);
-            // 若设备选择面板仍打开，刷新「已配对设备」列表
-            if (devicePanel != null && devicePanel.getVisibility() == View.VISIBLE) {
-                renderPairedDevices();
+            log("设备连接已断开: " + e.name + " (" + mac + ")");
+            updatePanelRows();
+            // 断开的设备从注册表移除（重连会新建条目）
+            sDevices.remove(mac);
+            if (active) {
+                // 活动设备断开：别名切到另一台仍在线的设备，或清空
+                String next = "";
+                for (DeviceEntry d : sDevices.values()) {
+                    if (d.session != null && d.session.isAuthed()) { next = d.mac; break; }
+                }
+                applyActiveAliases(next);
+                setStatus("已断开");
+                hideConnAlert();
+                updateHeroStatus(false);
+                sessionStart = 0;
+                sSessionStart = 0;
+                if (refreshAppsBtn != null) refreshAppsBtn.setVisibility(View.GONE);
+                if (btnSwitchDevice != null) btnSwitchDevice.setVisibility(View.GONE);
+                if (deviceInfoCard != null) deviceInfoCard.setVisibility(View.GONE);
+                if (refreshInfoBtn != null) refreshInfoBtn.setVisibility(View.GONE);
+                if (tipsCard != null) tipsCard.setVisibility(View.VISIBLE);
+                renderApps();
+                renderDeviceInfo();
+                renderRecent();
+                // 若还有其它在线设备则保持保活
+                if (!sDevices.isEmpty()) cn.b4qaq.simplefetchdroid.service.KeepAliveService.start(this);
             }
         });
     }
 
-    @Override
-    public void onMtu(int mtu) {
-        if (session != null) session.onMtu(mtu);
+    /** 按设备调度自动重连（按设备独立的计数与代号）。 */
+    private void scheduleAutoReconnect(final String mac, final int gen) {
+        final int max = prefs.getReconnectMax();
+        final long delayMs = prefs.getReconnectDelaySeconds() * 1000L;
+        main.postDelayed(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            DeviceEntry e = sDevices.get(mac);
+            if (e == null) return;
+            if (gen != e.reconnectGen) return; // 周期已过，作废
+            if (e.autoReconnectTries >= max) {
+                e.autoReconnectActive = false;
+                e.autoReconnectArmed = false;
+                log("自动重连已达上限（" + max + " 次），停止尝试: " + mac);
+                return;
+            }
+            if (e.session != null && e.session.isAuthed()) {
+                e.autoReconnectActive = false;
+                return;
+            }
+            String key = prefs.getAuthKey(mac);
+            BluetoothDevice dev = (mac.isEmpty() || key.isEmpty()) ? null : ble.getRemoteDevice(mac);
+            if (dev == null) {
+                log("自动重连条件不满足（无已保存设备/AuthKey），本次跳过: " + mac);
+                return;
+            }
+            e.autoReconnectTries++;
+            int attempt = e.autoReconnectTries;
+            log("设备断开，" + (delayMs / 1000) + " 秒后自动重连（第 " + attempt + "/" + max + " 次）：" + mac);
+            if (mac.equals(sActiveMac)) {
+                setStatus("自动重连中…（第 " + attempt + "/" + max + " 次）");
+                showConnectingState(e.name);
+            }
+            doConnect(dev, key);
+        }, delayMs);
     }
 
-    @Override
-    public void onData(int channel, int opcode, byte[] payload) {
-        if (session != null) session.onData(channel, opcode, payload);
-    }
+    @Override public void onMtu(int mtu) { }          // 由各 DeviceSession 接收
+    @Override public void onData(int channel, int opcode, byte[] payload) { }
+    @Override public void onSessionConfig(int opcode) { }
 
     @Override
-    public void onSessionConfig(int opcode) {
-        if (session != null) session.onSessionConfig(opcode);
-    }
+    public void onDisconnected() { }   // 扫描器不用；设备断开走 onDisconnectedFor(mac)
 
     @Override
     public void onError(String stage, String message) {
-        if (session != null) session.onError(stage, message);
+        // 扫描器错误：仅记日志
+        runOnUiThread(() -> log("蓝牙错误[" + stage + "]: " + message));
+    }
+
+    /** 某设备的 BLE 错误提示（由 session 通过 onLog 已记录，这里仅处理活动设备的状态文案）。 */
+    private void onErrorFor(String mac, String stage, String message) {
+        if (!mac.equals(sActiveMac)) return;
         runOnUiThread(() -> {
-            log("蓝牙错误[" + stage + "]: " + message);
-            switch (stage) {
-                case "reconnect": // 连接失败，正在自动重连
-                    setStatus("连接失败 · 自动重连中");
-                    break;
-                case "connect": // 重试次数用尽仍失败
-                case "disconnect": // 设备主动断开（多为被抢占/拒绝）
-                    setStatus("连接失败");
-                    toast(message);
-                    updateHeroStatus(false); // 终端失败：退出连接中态
-                    break;
-                case "chars":
-                    setStatus("不支持的设备");
-                    toast(message);
-                    updateHeroStatus(false);
-                    break;
-                default:
-                    break;
+            log("设备蓝牙错误[" + stage + "]: " + message);
+            if ("connect".equals(stage) || "disconnect".equals(stage) || "chars".equals(stage)) {
+                setStatus("连接失败");
+                toast(message);
+                updateHeroStatus(false);
             }
         });
     }
@@ -923,6 +2548,11 @@ public class MainActivity extends Activity implements
 
     @Override
     public void onStateChanged(DeviceSession.State state) {
+        onStateChangedFor(sActiveMac, state);
+    }
+
+    private void onStateChangedFor(String mac, DeviceSession.State state) {
+        if (!mac.equals(sActiveMac)) return; // 仅活动设备更新状态文案
         switch (state) {
             case SESSION_INIT: setStatus("已连接 · 会话握手中"); break;
             case AUTHENTICATING: setStatus("认证中…"); break;
@@ -938,101 +2568,155 @@ public class MainActivity extends Activity implements
 
     @Override
     public void onAuthResult(boolean ok, String message) {
+        onAuthResultFor(sActiveMac, ok, message);
+    }
+
+    private void onAuthResultFor(final String mac, boolean ok, String message) {
+        final DeviceEntry e = sDevices.get(mac);
+        final boolean active = mac.equals(sActiveMac);
         runOnUiThread(() -> {
             if (ok) {
-                toast("认证成功");
-                sessionStart = System.currentTimeMillis();
-                sSessionStart = sessionStart;
-                // 认证成功：记住设备、刷新 Hero 为已连接态、启动后台保活服务
-                prefs.saveLastDevice(connectedMac, connectedName);
-                prefs.saveDeviceName(connectedMac, connectedName);
-                updateHeroStatus(true);
-                tipsCard.setVisibility(View.GONE);
-                refreshAppsBtn.setVisibility(View.VISIBLE);
-                deviceInfoCard.setVisibility(View.VISIBLE);
-                refreshInfoBtn.setVisibility(View.VISIBLE);
+                if (e != null) {
+                    // 数据写入对应设备条目（后台设备也持续处理任务）
+                    e.autoReconnectArmed = true;
+                    e.autoReconnectActive = false;
+                    e.autoReconnectTries = 0;
+                    e.connecting = false;
+                    e.appListCount = 0;
+                    e.batteryValue = -1;
+                    e.appListResolved = false;
+                    e.batteryResolved = false;
+                    // 应用列表由 DeviceSession 认证成功后自动拉取（device/DeviceSession 内）
+                }
+                prefs.saveLastDevice(mac, e != null && e.name != null ? e.name : mac);
+                prefs.saveDeviceName(mac, e != null && e.name != null ? e.name : mac);
                 cn.b4qaq.simplefetchdroid.service.KeepAliveService.start(this);
-                log("已进入后台保活模式：退出界面后仍会继续处理快应用请求");
-                // 认证成功后读取设备信息（电量/名称）
-                appListCount = 0;
-                batteryValue = -1;
-                appListResolved = false;
-                batteryResolved = false;
-                requestDeviceInfo();
-                // 认证成功后再渲染「最近应用」，确保点击监听已绑定（可点击重连）
-                renderRecent();
-                // 调度一次健康度检测：等待电量/应用列表读取完成后判断是否异常
-                scheduleHealthCheck();
+                log("认证成功: " + (e != null ? e.name : mac) + " · 已进入后台保活模式");
+                if (active) {
+                    toast("认证成功");
+                    sessionStart = System.currentTimeMillis();
+                    sSessionStart = sessionStart;
+                    updateHeroStatus(true);
+                    tipsCard.setVisibility(View.GONE);
+                    refreshAppsBtn.setVisibility(View.VISIBLE);
+                    if (btnSwitchDevice != null) btnSwitchDevice.setVisibility(View.VISIBLE);
+                    deviceInfoCard.setVisibility(View.VISIBLE);
+                    refreshInfoBtn.setVisibility(View.VISIBLE);
+                    requestDeviceInfo();
+                    renderRecent();
+                    scheduleHealthCheck();
+                }
+                updatePanelRows();
             } else {
-                toast(message);
-                setStatus("认证失败");
-                updateHeroStatus(false); // 退出连接中态，回到未连接界面
+                log("认证失败: " + (e != null ? e.name : mac) + " · " + message);
+                if (active) {
+                    toast(message);
+                    setStatus("认证失败");
+                    updateHeroStatus(false);
+                }
+                if (e != null) e.connecting = false;
+                updatePanelRows();
             }
-            log(message);
         });
     }
 
     @Override
     public void onAppList(List<Wear.AppItem> items) {
+        onAppListFor(sActiveMac, items);
+    }
+
+    private void onAppListFor(String mac, List<Wear.AppItem> items) {
+        final DeviceEntry e = sDevices.get(mac);
+        final boolean active = mac.equals(sActiveMac);
         runOnUiThread(() -> {
-            apps.clear();
-            for (Wear.AppItem a : items) {
-                apps.put(a.packageName, a);
+            if (e != null) {
+                e.apps.clear();
+                for (Wear.AppItem a : items) e.apps.put(a.packageName, a);
+                e.appListCount = items.size();
+                e.appListResolved = true;
             }
-            appListCount = items.size();
-            appListResolved = true;
-            renderApps();
-            log("获取到 " + items.size() + " 个快应用");
-            evaluateConnectionHealth();
+            if (active) {
+                apps.clear();
+                for (Wear.AppItem a : items) apps.put(a.packageName, a);
+                appListCount = items.size();
+                appListResolved = true;
+                renderApps();
+                evaluateConnectionHealth();
+            }
+            log((active ? "" : "[" + (e != null ? e.name : mac) + "] ")
+                    + "获取到 " + items.size() + " 个快应用");
         });
     }
 
     @Override
     public void onAppOnline(String pkg) {
+        onAppOnlineFor(sActiveMac, pkg);
+    }
+
+    private void onAppOnlineFor(String mac, String pkg) {
+        DeviceEntry e = sDevices.get(mac);
+        if (e == null || e.bridge == null || e.session == null || !e.session.isAuthed()) {
+            return;
+        }
+        // ===== 天气同步器（moe.mcns.Eternal）：快应用上线自动桥接并连接同步器 =====
+        // 用户开启「天气应用打开时自动同步」后，不再依赖「自动桥接最近应用」开关和最近应用列表，
+        // 只要该快应用上线就主动桥接（与自动桥接最近应用同机制：冷却防抖 + 已桥接则刷新重连）。
+        // 桥接 CONNECTED 后由 onStatusChangedFor 触发 EternalClient.autoSyncOnAppOpened 完成连接与同步。
+        if (cn.b4qaq.simplefetchdroid.eclipse.EternalClient.PKG.equals(pkg)
+                && prefs.isEternalAutoSyncOnAppOpen()) {
+            long now = System.currentTimeMillis();
+            Long last = lastConnectAt.get(mac + "|" + pkg);
+            if (last != null && now - last < APP_ONLINE_COOLDOWN_MS) {
+                return;
+            }
+            SfBridge.Status st = e.bridge.getStatus(pkg);
+            if (st == SfBridge.Status.CONNECTED || st == SfBridge.Status.HANDSHAKING) {
+                // 已桥接（多为应用重启）：就势触发一次同步（内部有 8 秒防抖，不会重复）
+                cn.b4qaq.simplefetchdroid.eclipse.EternalClient.autoSyncOnAppOpened(
+                        getApplicationContext(), mac);
+            } else {
+                log("天气应用「" + pkg + "」上线且自动同步已开启，主动桥接");
+                bridgeConnectFor(mac, pkg);
+            }
+            return;
+        }
         // 最近连接过的应用（本次会话已桥接 或 持久化「最近应用」）再次上线时处理：
         //  - 当前未桥接（DISCONNECTED/FAILED）：直接自动桥接，无需用户操作；
         //  - 当前已桥接（CONNECTED/HANDSHAKING）：多为应用重启，先断开再于 1.5 秒后重连握手。
-        // 冷却去重：本机发起连接后应用启动会上报 basic_info（≈「上线」），该信号在冷却窗口内忽略，
-        // 否则会陷入「上线→连接→上线→断开…」的死循环。
-        if (bridge == null || session == null || !session.isAuthed()) {
-            return;
-        }
-        if (!isAutoBridgeTarget(pkg)) {
-            return;
-        }
+        // 「自动桥接最近应用」关闭时，不自动桥接（仅手动点按「最近应用」或应用列表触发）
+        if (!prefs.isAutoBridgeRecentEnabled()) return;
+        if (!isAutoBridgeTarget(mac, pkg)) return;
         long now = System.currentTimeMillis();
-        Long last = lastConnectAt.get(pkg);
+        Long last = lastConnectAt.get(mac + "|" + pkg);
         if (last != null && now - last < APP_ONLINE_COOLDOWN_MS) {
             log("检测到「" + pkg + "」上线（本机连接启动后的信号），忽略");
             return;
         }
-        lastConnectAt.put(pkg, now); // 锁定冷却窗口，抑制本次重连/桥接引发的重复上线
-        SfBridge.Status st = bridge.getStatus(pkg);
+        lastConnectAt.put(mac + "|" + pkg, now);
+        final SfBridge b = e.bridge;
+        SfBridge.Status st = b.getStatus(pkg);
         if (st == SfBridge.Status.CONNECTED || st == SfBridge.Status.HANDSHAKING) {
-            // 已桥接却再次上线（可能应用重启）：断开旧的，1.5 秒后重连重握手
             log("检测到「" + pkg + "」上线，刷新桥接（先断开）");
-            bridge.disconnectApp(pkg);
-            final SfBridge b = bridge;
+            b.disconnectApp(pkg);
             final String fp = pkg;
             main.postDelayed(() -> {
-                if (b != null && session != null && session.isAuthed()
-                        && isAutoBridgeTarget(fp)
-                        && bridge.getStatus(fp) != SfBridge.Status.CONNECTED
-                        && bridge.getStatus(fp) != SfBridge.Status.HANDSHAKING) {
-                    log(REBRIDGE_DELAY_MS + "ms 后重新握手「" + pkg + "」");
-                    bridgeConnect(fp); // 启动应用 → SF 握手（与用户点击「连接」一致）
-                }
+                DeviceEntry cur = sDevices.get(mac);
+                if (cur == null || cur.session == null || !cur.session.isAuthed()) return;
+                if (!isAutoBridgeTarget(mac, fp)) return;
+                if (cur.bridge.getStatus(fp) == SfBridge.Status.CONNECTED
+                        || cur.bridge.getStatus(fp) == SfBridge.Status.HANDSHAKING) return;
+                log(REBRIDGE_DELAY_MS + "ms 后重新握手「" + fp + "」");
+                bridgeConnectFor(mac, fp);
             }, REBRIDGE_DELAY_MS);
         } else {
-            // 未桥接：自动桥接（最近应用上线即恢复桥接）
             log("检测到「" + pkg + "」上线且未桥接，自动桥接");
-            bridgeConnect(pkg);
+            bridgeConnectFor(mac, pkg);
         }
     }
 
-    /** 是否纳入「上线自动桥接」的目标：本次会话已桥接，或持久化「最近应用」列表中的包。 */
-    private boolean isAutoBridgeTarget(String pkg) {
-        if (autoBridgePkgs.contains(pkg)) return true;
+    /** 是否纳入「上线自动桥接」的目标：本设备本次会话已桥接，或持久化「最近应用」列表中的包。 */
+    private boolean isAutoBridgeTarget(String mac, String pkg) {
+        if (autoBridgePkgs.contains(mac + "|" + pkg)) return true;
         org.json.JSONArray arr = prefs.getRecentApps();
         for (int i = 0; i < arr.length(); i++) {
             if (arr.optJSONObject(i).optString("pkg", "").equals(pkg)) return true;
@@ -1042,7 +2726,35 @@ public class MainActivity extends Activity implements
 
     @Override
     public void onInterconnectMessage(String pkgName, String text) {
-        if (bridge != null) bridge.onMessage(pkgName, text);
+        onInterconnectMessageFor(sActiveMac, pkgName, text);
+    }
+
+    private void onInterconnectMessageFor(String mac, String pkgName, String text) {
+        DeviceEntry e = sDevices.get(mac);
+        // 开发者模式：把设备返回的非 SF_ 指令（如 GET_DEVICEINFO 的设备信息回复）原文打印到日志区
+        boolean custom = true;
+        try {
+            String type = new org.json.JSONObject(text).optString("type", "");
+            custom = !type.startsWith("SF_");
+        } catch (Exception ignored) { }
+        boolean active = mac.equals(sActiveMac);
+        if (custom) {
+            String prefix = active ? "" : "[" + (e != null ? e.name : mac) + "] ";
+            // 设备对自定义指令的回复同步镜像到全屏日志（若当前正处于全屏查看）
+            if (active) log(getString(R.string.dev_cmd_reply, pkgName, text), true);
+            else log(prefix + getString(R.string.dev_cmd_reply, pkgName, text));
+        }
+        // 快速绑定流程仅针对活动设备；BLE 回调在 Binder 线程，必须切回主线程
+        if (bindFlowActive && active) main.post(() -> handleBindMessage(pkgName, text));
+        if (e != null && e.bridge != null) e.bridge.onMessage(pkgName, text);
+        // Eclipse 同步器协议消息（任意设备）：路由到按 MAC 的客户端实例
+        if (cn.b4qaq.simplefetchdroid.eclipse.EclipseClient.PKG.equals(pkgName)) {
+            cn.b4qaq.simplefetchdroid.eclipse.EclipseClient.dispatch(mac, text);
+        }
+        // Eternal 天气同步器协议消息（任意设备）：路由到按 MAC 的客户端实例
+        if (cn.b4qaq.simplefetchdroid.eclipse.EternalClient.PKG.equals(pkgName)) {
+            cn.b4qaq.simplefetchdroid.eclipse.EternalClient.dispatch(mac, text);
+        }
     }
 
     @Override
@@ -1050,21 +2762,48 @@ public class MainActivity extends Activity implements
         log(line);
     }
 
+    private void onLogFor(String mac, String line) {
+        // 后台设备的日志同样进入主日志区（便于统一查看），带设备名前缀区分
+        if (mac.equals(sActiveMac)) log(line);
+        else log("[" + getStaticNameFor(mac) + "] " + line);
+    }
+
     // ==================== SfBridge.Listener ====================
 
     @Override
     public void onStatusChanged(String pkg, SfBridge.Status status) {
+        onStatusChangedFor(sActiveMac, pkg, status);
+    }
+
+    private void onStatusChangedFor(String mac, String pkg, SfBridge.Status status) {
         if (status == SfBridge.Status.CONNECTED) {
-            // 桥接握手成功：记录到「最近应用」（仅成功才显示），并纳入自动重握手集合
-            autoBridgePkgs.add(pkg);
-            addRecentApp(pkg);
+            // 桥接握手成功：记录到自动重握手集合（按设备+包名隔离）
+            autoBridgePkgs.add(mac + "|" + pkg);
+            if (mac.equals(sActiveMac)) addRecentApp(pkg);
         }
-        runOnUiThread(this::renderApps);
+        // Eclipse 同步器：桥接状态变化通知协议层（CONNECTED 后自动发 start 握手）
+        if (cn.b4qaq.simplefetchdroid.eclipse.EclipseClient.PKG.equals(pkg)) {
+            cn.b4qaq.simplefetchdroid.eclipse.EclipseClient.onBridgeStatus(mac, status);
+        }
+        // Eternal 天气同步器：桥接状态变化通知协议层（CONNECTED 即就绪）
+        if (cn.b4qaq.simplefetchdroid.eclipse.EternalClient.PKG.equals(pkg)) {
+            cn.b4qaq.simplefetchdroid.eclipse.EternalClient.onBridgeStatus(mac, status);
+            // 天气应用打开（桥接 CONNECTED）时，若用户开启自动同步则后台连接并按上次设置同步
+            if (status == SfBridge.Status.CONNECTED) {
+                cn.b4qaq.simplefetchdroid.eclipse.EternalClient.autoSyncOnAppOpened(
+                        getApplicationContext(), mac);
+            }
+        }
+        if (mac.equals(sActiveMac)) runOnUiThread(this::renderApps);
     }
 
     @Override
     public void onStatsChanged() {
-        runOnUiThread(this::renderStats);
+        onStatsChangedFor(sActiveMac);
+    }
+
+    private void onStatsChangedFor(String mac) {
+        if (mac.equals(sActiveMac)) runOnUiThread(this::renderStats);
         long now = System.currentTimeMillis();
         if (now - lastStatsPersist > 10000) {
             lastStatsPersist = now;
@@ -1072,40 +2811,398 @@ public class MainActivity extends Activity implements
         }
     }
 
+    @Override
+    public void onRequestsChanged() {
+        onRequestsChangedFor(sActiveMac);
+    }
+
+    private void onRequestsChangedFor(String mac) {
+        // 请求列表汇总所有在线设备：任何一台设备的请求变化都要实时刷新，
+        // 不能只刷活动设备（否则多设备时要重进页面才能看到另一台的请求）
+        runOnUiThread(this::renderRequests);
+    }
+
+    // ==================== 请求列表（请求中 / 成功 / 失败） ====================
+
+    /** 刷新「请求列表」入口徽标与「任务正在处理」提示；弹窗打开时按当前筛选刷新窗内列表。 */
+    /** 汇总所有已连接设备的请求记录（按时间升序，旧→新）。 */
+    private List<SfBridge.RequestEntry> collectAllRequests() {
+        List<SfBridge.RequestEntry> all = new java.util.ArrayList<>();
+        synchronized (sDevices) {
+            for (DeviceEntry e : sDevices.values()) {
+                if (e.bridge != null) all.addAll(e.bridge.getRequests());
+            }
+        }
+        // 兼容：注册表为空但静态 bridge 仍有记录（升级过渡）
+        if (all.isEmpty() && bridge != null) all.addAll(bridge.getRequests());
+        java.util.Collections.sort(all, (a, b) -> Long.compare(a.time, b.time));
+        return all;
+    }
+
+    private void renderRequests() {
+        List<SfBridge.RequestEntry> list = collectAllRequests();
+        boolean processing = hasProcessingTask(list);
+
+        // 主页徽标始终显示总条数（不受窗内筛选影响）
+        if (reqEntryCount != null) {
+            if (list.isEmpty()) {
+                reqEntryCount.setVisibility(View.GONE);
+            } else {
+                reqEntryCount.setText(String.valueOf(list.size()));
+                reqEntryCount.setVisibility(View.VISIBLE);
+            }
+        }
+        // 仍有请求处于「请求中」→ 在请求数旁边显示「任务正在处理」
+        if (reqProcessing != null) {
+            reqProcessing.setVisibility(processing ? View.VISIBLE : View.GONE);
+        }
+        renderStats();   // 顶部统计栏同步追加/移除「· 任务正在处理」
+
+        if (requestsList == null) return;   // 弹窗未打开
+        List<SfBridge.RequestEntry> shown = new ArrayList<>();
+        for (SfBridge.RequestEntry e : list) {
+            if (reqFilter == 1 && e.state != SfBridge.RequestEntry.State.SUCCESS) continue;
+            if (reqFilter == 2 && e.state != SfBridge.RequestEntry.State.FAILURE) continue;
+            shown.add(e);
+        }
+        requestsList.removeAllViews();
+        for (int i = shown.size() - 1; i >= 0; i--) {
+            requestsList.addView(buildRequestRow(shown.get(i)));
+        }
+        if (requestsCount != null) {
+            if (list.isEmpty()) {
+                requestsCount.setText("");
+            } else if (reqFilter == 1) {
+                requestsCount.setText(getString(R.string.requests_count_success, shown.size(), list.size()));
+            } else if (reqFilter == 2) {
+                requestsCount.setText(getString(R.string.requests_count_failure, shown.size(), list.size()));
+            } else {
+                requestsCount.setText(getString(R.string.requests_total, list.size()));
+            }
+        }
+        if (requestsEmpty != null) {
+            boolean empty = shown.isEmpty();
+            requestsEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
+            if (empty) {
+                requestsEmpty.setText(reqFilter == 1 ? R.string.requests_empty_success
+                        : reqFilter == 2 ? R.string.requests_empty_failure
+                        : R.string.requests_empty);
+            }
+        }
+        if (clearReqBtn != null) {
+            clearReqBtn.setEnabled(!list.isEmpty());
+            clearReqBtn.setAlpha(list.isEmpty() ? 0.4f : 1f);
+        }
+        applyReqFilterSkin();
+    }
+
+    /** 是否仍有任务在处理：存在「请求中」条目即算；5 分钟兜底避免异常残留导致提示常驻。 */
+    private boolean hasProcessingTask(List<SfBridge.RequestEntry> list) {
+        long now = System.currentTimeMillis();
+        for (SfBridge.RequestEntry e : list) {
+            if (e.state == SfBridge.RequestEntry.State.REQUESTING
+                    && now - e.time < 5 * 60_000L) return true;
+        }
+        return false;
+    }
+
+    /** 刷新三个筛选按钮的选中态；须在 sheet 递归换肤之后调用，否则会被通用换肤覆盖。 */
+    private void applyReqFilterSkin() {
+        if (reqFilterBtns == null) return;
+        boolean oblique = prefs != null && prefs.isObliqueStyle();
+        for (int i = 0; i < reqFilterBtns.length; i++) {
+            Button b = reqFilterBtns[i];
+            if (b == null) continue;
+            boolean selected = (i == reqFilter);
+            if (oblique) {
+                skinObliqueButton(b, selected);
+            } else {
+                skinButton(b, selected ? BTN_FILLED : BTN_OUTLINED);
+            }
+            b.setAllCaps(false);
+        }
+    }
+
+    private View buildRequestRow(SfBridge.RequestEntry e) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        row.setBackgroundResource(R.drawable.req_row_ripple);
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setOnClickListener(v -> showRequestDetail(e));
+
+        // 顶部：状态徽标 + 方法 + 时间
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+
+        // 来源设备标签（仅多设备/有设备名时显示；名称完整显示，可换行不截断）
+        if (e.deviceName != null && !e.deviceName.isEmpty()) {
+            TextView dev = new TextView(this);
+            dev.setText(e.deviceName);
+            dev.setTextSize(11);
+            dev.setMaxLines(2);
+            dev.setTextColor(getColor(R.color.md_primary));
+            dev.setPadding(0, 0, dp(6), 0);
+            dev.setLayoutParams(new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            top.addView(dev);
+        }
+
+        TextView badge = new TextView(this);
+        badge.setTextSize(11);
+        badge.setPadding(dp(8), dp(3), dp(8), dp(3));
+        badge.setBackgroundResource(R.drawable.chip_bg);
+        int badgeColor;
+        String badgeText;
+        switch (e.state) {
+            case SUCCESS:
+                badgeColor = getColor(R.color.md_success);
+                badgeText = getString(R.string.req_success);
+                break;
+            case FAILURE:
+                badgeColor = getColor(R.color.md_error);
+                badgeText = getString(R.string.req_failed);
+                break;
+            default:
+                badgeColor = getColor(R.color.md_primary);
+                badgeText = getString(R.string.req_requesting);
+                break;
+        }
+        badge.setText(badgeText);
+        badge.setTextColor(badgeColor);
+
+        TextView method = new TextView(this);
+        method.setText((e.sse ? "SSE " : "") + e.method.toUpperCase(Locale.getDefault()));
+        method.setTextSize(13);
+        method.setTypeface(android.graphics.Typeface.MONOSPACE);
+        method.setTextColor(getColor(R.color.md_on_surface));
+        method.setPadding(dp(8), 0, 0, 0);
+
+        TextView time = new TextView(this);
+        time.setText(formatClock(e.time));
+        time.setTextSize(11);
+        time.setTextColor(getColor(R.color.md_on_surface_variant));
+
+        top.addView(badge);
+        top.addView(method);
+        top.addView(time);
+
+        // URL（单行，中间省略）
+        TextView url = new TextView(this);
+        url.setText(e.url);
+        url.setTextSize(12);
+        url.setTypeface(android.graphics.Typeface.MONOSPACE);
+        url.setTextColor(getColor(R.color.md_on_surface_variant));
+        url.setSingleLine(true);
+        url.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        url.setPadding(0, dp(6), 0, 0);
+
+        row.addView(top);
+        row.addView(url);
+
+        // 详情：成功显示状态码；失败显示原因
+        String detail;
+        int detailColor;
+        if (e.state == SfBridge.RequestEntry.State.SUCCESS) {
+            detail = "HTTP " + e.statusCode;
+            detailColor = getColor(R.color.md_on_surface_variant);
+        } else if (e.state == SfBridge.RequestEntry.State.FAILURE) {
+            detail = (e.detail == null || e.detail.isEmpty()) ? "请求失败" : e.detail;
+            detailColor = getColor(R.color.md_error);
+        } else {
+            detail = "";
+            detailColor = 0;
+        }
+        if (!detail.isEmpty()) {
+            TextView d = new TextView(this);
+            d.setText(detail);
+            d.setTextSize(11);
+            d.setTextColor(detailColor);
+            d.setPadding(0, dp(4), 0, 0);
+            row.addView(d);
+        }
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        row.setLayoutParams(lp);
+        return row;
+    }
+
+    /** 点击单条请求时弹出详情（链接、状态、来源、时间等），支持复制链接。 */
+    private void showRequestDetail(SfBridge.RequestEntry e) {
+        Dialog d = new Dialog(this, R.style.AppTheme_Dialog_MD3);
+        View v = getLayoutInflater().inflate(R.layout.dialog_request_detail, null);
+        d.setContentView(v);
+        d.setCanceledOnTouchOutside(true);
+
+        TextView badge = v.findViewById(R.id.dlg_req_status_badge);
+        TextView method = v.findViewById(R.id.dlg_req_method);
+        TextView sse = v.findViewById(R.id.dlg_req_sse);
+        TextView url = v.findViewById(R.id.dlg_req_url);
+        TextView meta = v.findViewById(R.id.dlg_req_meta);
+        TextView pkg = v.findViewById(R.id.dlg_req_pkg);
+        TextView time = v.findViewById(R.id.dlg_req_time);
+        Button copy = v.findViewById(R.id.dlg_req_copy);
+        Button close = v.findViewById(R.id.dlg_req_close);
+
+        int badgeColor;
+        String badgeText;
+        switch (e.state) {
+            case SUCCESS:
+                badgeColor = getColor(R.color.md_success);
+                badgeText = getString(R.string.req_success);
+                break;
+            case FAILURE:
+                badgeColor = getColor(R.color.md_error);
+                badgeText = getString(R.string.req_failed);
+                break;
+            default:
+                badgeColor = getColor(R.color.md_primary);
+                badgeText = getString(R.string.req_requesting);
+                break;
+        }
+        badge.setText(badgeText);
+        badge.setTextColor(badgeColor);
+
+        method.setText((e.sse ? "SSE " : "") + e.method.toUpperCase(Locale.getDefault()));
+        sse.setVisibility(e.sse ? View.VISIBLE : View.GONE);
+        url.setText(e.url);
+
+        if (e.state == SfBridge.RequestEntry.State.SUCCESS) {
+            meta.setText(getString(R.string.request_detail_code) + "：HTTP " + e.statusCode);
+            meta.setTextColor(getColor(R.color.md_on_surface_variant));
+        } else if (e.state == SfBridge.RequestEntry.State.FAILURE) {
+            String reason = (e.detail == null || e.detail.isEmpty()) ? getString(R.string.req_failed) : e.detail;
+            meta.setText(getString(R.string.request_detail_reason) + "：" + reason);
+            meta.setTextColor(getColor(R.color.md_error));
+        } else {
+            meta.setText(getString(R.string.request_detail_status) + "：" + getString(R.string.req_requesting));
+            meta.setTextColor(getColor(R.color.md_on_surface_variant));
+        }
+
+        String pkgText = (e.pkg != null && !e.pkg.isEmpty()) ? e.pkg : getString(R.string.info_unknown);
+        if (e.deviceName != null && !e.deviceName.isEmpty()) {
+            pkgText = pkgText + "\n" + getString(R.string.request_from_device, e.deviceName);
+        }
+        pkg.setText(pkgText);
+        time.setText(formatClock(e.time));
+
+        copy.setOnClickListener(x -> {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("request_url", e.url));
+            Toast.makeText(this, R.string.request_detail_copied, Toast.LENGTH_SHORT).show();
+        });
+        close.setOnClickListener(x -> d.dismiss());
+
+        skinObliqueDialog(v);
+        d.show();
+
+        // 与连接弹窗一致：手机端接近全宽留边距，大屏封顶 400dp
+        Window w = d.getWindow();
+        if (w != null) {
+            float density = getResources().getDisplayMetrics().density;
+            int maxWidth = (int) Math.min(
+                    getResources().getDisplayMetrics().widthPixels * 0.92f,
+                    400f * density);
+            w.setLayout(maxWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    /** 毫秒 → HH:mm:ss，用于请求列表时间标记。 */
+    private static String formatClock(long ms) {
+        return new java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date(ms));
+    }
+
     // ==================== 渲染 ====================
 
+    /** 渲染应用列表：扁平样式（名称 + 类型·版本副标题），行间以细分隔线隔开，支持关键字过滤。 */
     private void renderApps() {
+        updateEclipseButton();
+        if (prefs != null) obliqueUi = prefs.isObliqueStyle();
         appList.removeAllViews();
-        if (apps.isEmpty()) {
+        java.util.List<Wear.AppItem> list = new java.util.ArrayList<>(apps.values());
+        if (!appQuery.isEmpty()) {
+            java.util.List<Wear.AppItem> filtered = new java.util.ArrayList<>();
+            for (Wear.AppItem app : list) {
+                String name = app.appName.isEmpty() ? app.packageName : app.appName;
+                if (name.toLowerCase(Locale.getDefault()).contains(appQuery)
+                        || app.packageName.toLowerCase(Locale.getDefault()).contains(appQuery)) {
+                    filtered.add(app);
+                }
+            }
+            list = filtered;
+        }
+        if (list.isEmpty()) {
             TextView empty = new TextView(this);
-            empty.setText(bridge != null && session != null && session.isAuthed()
-                    ? "（点按上方“刷新应用”加载列表）" : "（设备认证后自动加载）");
-            empty.setTextColor(getColor(R.color.md_on_surface_variant));
+            if (!appQuery.isEmpty()) {
+                empty.setText(R.string.apps_no_match);
+            } else {
+                empty.setText(bridge != null && session != null && session.isAuthed()
+                        ? "（点按上方“刷新应用”加载列表）" : "（设备认证后自动加载）");
+            }
+            empty.setTextColor(getColor(obliqueUi ? R.color.oblique_dim : R.color.md_on_surface_variant));
             empty.setPadding(dp(8), dp(12), dp(8), dp(12));
             appList.addView(empty);
             return;
         }
-        for (Wear.AppItem app : apps.values()) {
-            appList.addView(buildAppRow(app));
+        // 设备上的快应用：所有快应用连在同一个容器内，行与行之间以横杠（分隔线）隔开（两个主题一致）
+        LinearLayout appsBox = new LinearLayout(this);
+        appsBox.setOrientation(LinearLayout.VERTICAL);
+        if (obliqueUi) {
+            appsBox.setBackground(new CutCornerDrawable(getColor(R.color.oblique_panel2_frost),
+                    getColor(R.color.oblique_line), dp(1), dp(12)));
+        } else {
+            android.graphics.drawable.GradientDrawable box = new android.graphics.drawable.GradientDrawable();
+            box.setColor(getColor(R.color.md_surface_glass));
+            box.setCornerRadius(dp(18));
+            box.setStroke(Math.max(1, dp(1)), getColor(R.color.md_card_stroke));
+            appsBox.setBackground(box);
         }
+        appsBox.setPadding(dp(6), dp(4), dp(6), dp(4));
+        int n = list.size();
+        int divColor = obliqueUi ? getColor(R.color.oblique_divider) : getColor(R.color.md_outline);
+        int divMargin = obliqueUi ? dp(14) : dp(8);
+        for (int i = 0; i < n; i++) {
+            appsBox.addView(buildAppRow(list.get(i)));
+            if (i < n - 1) {
+                View div = new View(this);
+                div.setBackgroundColor(divColor);
+                LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
+                dl.setMargins(divMargin, 0, divMargin, 0);
+                div.setLayoutParams(dl);
+                appsBox.addView(div);
+            }
+        }
+        appList.addView(appsBox);
+    }
+
+    /**
+     * Eclipse 同步器入口按钮：长条样式置于设备卡片下方，
+     * 仅当当前活动设备的快应用列表检测到 moe.mcns.Eclipse 时显示。
+     */
+    private void updateEclipseButton() {
+        DeviceEntry e = sDevices.get(sActiveMac);
+        boolean hasEclipse = false, hasEternal = false;
+        if (e != null && e.session != null && e.session.isAuthed()) {
+            synchronized (e.apps) {
+                hasEclipse = e.apps.containsKey(
+                        cn.b4qaq.simplefetchdroid.eclipse.EclipseClient.PKG);
+                hasEternal = e.apps.containsKey(
+                        cn.b4qaq.simplefetchdroid.eclipse.EternalClient.PKG);
+            }
+        }
+        findViewById(R.id.btn_eclipse).setVisibility(hasEclipse ? View.VISIBLE : View.GONE);
+        findViewById(R.id.btn_eternal).setVisibility(hasEternal ? View.VISIBLE : View.GONE);
     }
 
     private View buildAppRow(Wear.AppItem app) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
         row.setPadding(dp(14), dp(12), dp(14), dp(12));
-        row.setBackgroundResource(R.drawable.card_bg);
-
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView label = new TextView(this);
-        String name = app.appName.isEmpty() ? app.packageName : app.appName;
-        label.setText(name + "\n" + app.packageName);
-        label.setTextSize(13);
-        label.setTextColor(getColor(R.color.md_on_surface));
-        label.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         SfBridge.Status st = bridge != null ? bridge.getStatus(app.packageName) : SfBridge.Status.DISCONNECTED;
         Button btn = new Button(this, null, 0, R.style.Widget_SFD_Button);
@@ -1120,6 +3217,7 @@ public class MainActivity extends Activity implements
                 break;
             case FAILED:
                 btn.setText(R.string.retry);
+                btn.setTextColor(getColor(R.color.md_error));
                 btn.setOnClickListener(v -> bridgeConnect(app.packageName));
                 break;
             default:
@@ -1127,39 +3225,78 @@ public class MainActivity extends Activity implements
                 btn.setOnClickListener(v -> bridgeConnect(app.packageName));
                 break;
         }
-
-        top.addView(label);
-        top.addView(btn);
-
-        TextView statusLine = new TextView(this);
-        statusLine.setTextSize(11);
-        switch (st) {
-            case CONNECTED: statusLine.setText("● 桥接中"); statusLine.setTextColor(getColor(R.color.md_success)); break;
-            case HANDSHAKING: statusLine.setText("◌ 握手中"); statusLine.setTextColor(getColor(R.color.md_warning)); break;
-            case FAILED: statusLine.setText("✕ 握手失败"); statusLine.setTextColor(getColor(R.color.md_error)); break;
-            default: statusLine.setText("○ 未连接"); statusLine.setTextColor(getColor(R.color.md_on_surface_variant)); break;
+        btn.setTextSize(12);
+        btn.setMinWidth(0);
+        btn.setMinHeight(0);
+        if (obliqueUi) {
+            // 斜切（平行四边形）按钮：已桥接=石灰强调，其余=几何次级
+            boolean active = st == SfBridge.Status.CONNECTED;
+            btn.setBackground(new SlantDrawable(
+                    active ? accent() : getColor(R.color.oblique_panel2_frost),
+                    active ? 0 : getColor(R.color.oblique_line),
+                    active ? 0 : dp(1)));
+            btn.setTextColor(active ? getColor(R.color.oblique_on_accent) : getColor(R.color.oblique_ink));
+            btn.setAllCaps(false);
+            btn.setPadding(dp(20), dp(8), dp(20), dp(8));
+        } else {
+            btn.setPadding(dp(14), dp(6), dp(14), dp(6));
         }
-        statusLine.setPadding(0, dp(4), 0, 0);
 
+        // 左侧：名称（粗体）+ 副标题「快应用 · v版本」
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+
+        TextView label = new TextView(this);
+        String name = app.appName.isEmpty() ? app.packageName : app.appName;
+        label.setText(name);
+        label.setTextSize(17);
+        label.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        label.setTextColor(obliqueUi
+                ? getColor(R.color.oblique_ink)
+                : tc(R.color.md_on_surface, R.color.md3_wear_on_surface));
+
+        TextView meta = new TextView(this);
+        meta.setText(getString(R.string.app_meta_line, app.versionCode));
+        meta.setTextSize(12);
+        meta.setTextColor(obliqueUi
+                ? getColor(R.color.oblique_dim)
+                : tc(R.color.md_on_surface_variant, R.color.md3_wear_on_surface_variant));
+        meta.setPadding(0, dp(3), 0, 0);
+
+        textCol.addView(label);
+        textCol.addView(meta);
+        textCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(textCol);
+        top.addView(btn);
         row.addView(top);
-        row.addView(statusLine);
 
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(8);
+        rowLp.bottomMargin = 0;
+        row.setLayoutParams(rowLp);
         return row;
     }
 
     /** 手动断开某应用的桥接：移出自动重握手集合（避免反复重连用户主动断开的应用）。 */
     private void disconnectAppBridge(String pkg) {
-        autoBridgePkgs.remove(pkg);
+        autoBridgePkgs.remove(sActiveMac + "|" + pkg);
         if (bridge != null) bridge.disconnectApp(pkg);
     }
 
-    /** 统一发起快应用连接：记录发起时间，供「快应用上线」信号冷却去重，避免自触发死循环。 */
+    /** 统一发起快应用连接（活动设备）。 */
     private void bridgeConnect(String pkg) {
-        lastConnectAt.put(pkg, System.currentTimeMillis());
-        if (bridge != null) bridge.connectApp(pkg);
+        bridgeConnectFor(sActiveMac, pkg);
+    }
+
+    /** 统一发起快应用连接：记录发起时间，供「快应用上线」信号冷却去重，避免自触发死循环。 */
+    private void bridgeConnectFor(String mac, String pkg) {
+        lastConnectAt.put(mac + "|" + pkg, System.currentTimeMillis());
+        DeviceEntry e = sDevices.get(mac);
+        if (e != null && e.bridge != null) e.bridge.connectApp(pkg);
     }
 
     private void renderStats() {
@@ -1169,6 +3306,10 @@ public class MainActivity extends Activity implements
                 "总请求 %d · 成功 %d · 失败 %d · 在线 %d:%02d",
                 bridge.getTotalRequests(), bridge.getOkRequests(), bridge.getFailedRequests(),
                 uptime / 60, uptime % 60);
+        // 有请求仍在处理中：统计栏也追加提示，与入口徽标旁的标签同步
+        if (hasProcessingTask(bridge.getRequests())) {
+            stats += getString(R.string.stats_processing_suffix);
+        }
         statsText.setText(stats);
     }
 
@@ -1205,12 +3346,13 @@ public class MainActivity extends Activity implements
     /** 渲染「最近应用」区：最多显示 4 个成功桥接的应用，点击可重连。 */
     private void renderRecent() {
         if (recentList == null) return;
+        if (prefs != null) obliqueUi = prefs.isObliqueStyle();
         recentList.removeAllViews();
         org.json.JSONArray arr = prefs.getRecentApps();
         if (arr.length() == 0) {
             TextView empty = new TextView(this);
             empty.setText(R.string.recent_empty);
-            empty.setTextColor(getColor(R.color.md_on_surface_variant));
+            empty.setTextColor(getColor(obliqueUi ? R.color.oblique_dim : R.color.md_on_surface_variant));
             empty.setTextSize(13);
             empty.setPadding(dp(8), dp(12), dp(8), dp(12));
             recentList.addView(empty);
@@ -1230,19 +3372,27 @@ public class MainActivity extends Activity implements
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(dp(14), dp(10), dp(14), dp(10));
-            row.setBackgroundResource(R.drawable.card_bg);
+            if (obliqueUi) {
+                row.setBackground(new CutCornerDrawable(getColor(R.color.oblique_panel2_frost),
+                        getColor(R.color.oblique_line), dp(1), dp(12)));
+            } else {
+                row.setBackgroundResource(bgr(R.drawable.card_bg, R.drawable.md3_wear_card));
+            }
 
             TextView label = new TextView(this);
             label.setText(name + "\n" + pkg);
             label.setTextSize(13);
-            label.setTextColor(getColor(R.color.md_on_surface));
-            row.addView(label);
+            label.setTextColor(obliqueUi
+                    ? getColor(R.color.oblique_ink)
+                    : tc(R.color.md_on_surface, R.color.md3_wear_on_surface));
 
             TextView hint = new TextView(this);
             hint.setText("● 已成功桥接 · 点击重连");
             hint.setTextSize(11);
-            hint.setTextColor(getColor(R.color.md_success));
+            hint.setTextColor(obliqueUi ? accent() : getColor(R.color.md_success));
             hint.setPadding(0, dp(4), 0, 0);
+
+            row.addView(label);
             row.addView(hint);
 
             final String fp = pkg;
@@ -1265,39 +3415,57 @@ public class MainActivity extends Activity implements
 
     // ==================== 设备信息 ====================
 
-    /** 读取设备基础信息（电量/序列号/系统版本/名称），结果写入静态 sDeviceInfo 并刷新界面。 */
+    /** 读取活动设备基础信息（电量/序列号/系统版本/名称）。 */
     private void requestDeviceInfo() {
-        if (ble == null || !ble.isReady()) return;
-        log("正在读取设备信息（标准 GATT 服务）…");
-        ble.readDeviceInfo(new BleClient.DeviceInfoListener() {
+        requestDeviceInfoFor(sActiveMac);
+    }
+
+    /** 读取指定设备基础信息，结果写入该设备条目（活动设备同时更新全局别名与界面）。 */
+    private void requestDeviceInfoFor(final String mac) {
+        final DeviceEntry e = sDevices.get(mac);
+        if (e == null || e.ble == null || !e.ble.isReady()) return;
+        final boolean active = mac.equals(sActiveMac);
+        log("正在读取设备信息（标准 GATT 服务）" + (active ? "" : " [" + e.name + "]") + "…");
+        e.ble.readDeviceInfo(new BleClient.DeviceInfoListener() {
             @Override
             public void onDeviceInfo(BleClient.DeviceInfo info) {
-                sDeviceInfo = info;
+                e.info = info;
+                e.batteryValue = info.battery;
+                e.batteryResolved = true;
+                if (active) sDeviceInfo = info;
                 runOnUiThread(() -> {
-                    batteryValue = info.battery;
-                    batteryResolved = true;
-                    renderDeviceInfo();
-                    log("设备信息：名称 " + (info.name.isEmpty() ? "未知" : info.name)
+                    if (active) {
+                        batteryValue = info.battery;
+                        batteryResolved = true;
+                        renderDeviceInfo();
+                        evaluateConnectionHealth();
+                    }
+                    log((active ? "" : "[" + e.name + "] ")
+                            + "设备信息：名称 " + (info.name.isEmpty() ? "未知" : info.name)
                             + " · 电量 " + (info.battery >= 0 ? info.battery + "%" : "未知"));
-                    evaluateConnectionHealth();
                 });
             }
 
             @Override
             public void onDeviceInfoError(String message) {
-                batteryResolved = true; // 读取失败也算「已结束」，参与健康度判定
-                batteryValue = -1;
+                e.batteryResolved = true; // 读取失败也算「已结束」，参与健康度判定
+                e.batteryValue = -1;
                 log("设备信息读取失败: " + message);
-                // 此回调由 BleClient 的 ble-io 线程发出，评估涉及 View，须切回主线程
-                runOnUiThread(() -> evaluateConnectionHealth());
+                if (active) {
+                    batteryResolved = true;
+                    batteryValue = -1;
+                    // 此回调由 ble-io 线程发出，评估涉及 View，须切回主线程
+                    runOnUiThread(() -> evaluateConnectionHealth());
+                }
             }
         });
     }
 
-    /** 将 sDeviceInfo 渲染到设备信息卡片（视图为空或界面已销毁时安全跳过）。 */
+    /** 将 sDeviceInfo 渲染到连接卡片内的设备信息区块（视图为空或界面已销毁时安全跳过）。 */
     private void renderDeviceInfo() {
         if (deviceInfoCard == null || isFinishing() || isDestroyed()) return;
         BleClient.DeviceInfo info = sDeviceInfo;
+        // 设备信息已内联在 Hero 连接卡片内，无需再设置外置卡片底色
         if (info == null) {
             infoNameText.setText(R.string.info_unknown);
             infoBatteryText.setText(R.string.info_unknown);
@@ -1355,11 +3523,56 @@ public class MainActivity extends Activity implements
         if (alertBanner != null) alertBanner.setVisibility(View.GONE);
     }
 
-    // ==================== 关于 ====================
+    // ==================== 底部弹出窗口（日志 / 请求列表） ====================
 
-    /** 打开「关于」大页面（列出开源项目 + 跳转本项目开源代码）。 */
-    private void openAbout() {
-        startActivity(new android.content.Intent(this, AboutActivity.class));
+    /** 兼容旧入口：日志与请求列表已合并到「请求&日志」Tab 页，不再弹窗。 */
+    private void openLogSheet() {
+        switchTab(BottomTabBar.TAB_REQUESTS_LOGS, true);
+    }
+
+    /** 兼容旧入口：统一切换到「请求&日志」Tab 页。 */
+    private void openRequestsSheet() {
+        switchTab(BottomTabBar.TAB_REQUESTS_LOGS, true);
+    }
+
+    /** 以「贴底、圆角、带遮罩、滑入滑出」的方式显示弹出窗口。 */
+    private void showSheet(Dialog d, View contentView, float heightRatio) {
+        if (prefs != null && prefs.isObliqueStyle()) {
+            // 倾斜几何：sheet 根保留 sheet_bg（夜间配置下自动变深色且不透明），
+            // 仅递归换肤内部文字/输入框/按钮，统一暗色斜切风格
+            skinDialogChild(contentView,
+                    getColor(R.color.oblique_ink),
+                    getColor(R.color.oblique_dim),
+                    getColor(R.color.oblique_line),
+                    getColor(R.color.oblique_panel2));
+        }
+        d.setContentView(contentView);
+        d.setCanceledOnTouchOutside(true);
+        Window w = d.getWindow();
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        int width = m.widthPixels;
+        int height = Math.round(m.heightPixels * heightRatio);
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    android.graphics.Color.TRANSPARENT));
+            // 先写入窗口属性，避免弹出后再改变尺寸造成跳动
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.width = width;
+            lp.height = height;
+            lp.gravity = Gravity.BOTTOM;
+            lp.dimAmount = 0.45f;
+            lp.flags |= WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+            w.setAttributes(lp);
+        }
+        d.show();
+        if (w != null) w.setLayout(width, height);
+    }
+
+    // ==================== 设置 ====================
+
+    /** 兼容旧入口：设置页已内嵌，直接切到第 4 个 Tab。 */
+    private void openSettings() {
+        switchTab(BottomTabBar.TAB_SETTINGS, true);
     }
 
     private void setStatus(String s) {
@@ -1369,16 +3582,986 @@ public class MainActivity extends Activity implements
 
     // ==================== 日志 ====================
 
+    /**
+     * 全屏日志查看层：两套主题统一「纯黑屏」处理，不随主题换肤。
+     * 整层与日志卡片均为纯黑，标题/日志用浅色文字，提示用灰色，按钮与输入框用深色描边。
+     */
+    private void skinLogFullscreen(boolean oblique) {
+        if (logFullscreen == null) return;
+        int bg = getColor(R.color.log_fs_bg);
+        int text = getColor(R.color.log_fs_text);
+        int dim = getColor(R.color.log_fs_dim);
+        logFullscreen.setBackgroundColor(bg);
+        TextView title = findViewById(R.id.log_fullscreen_title);
+        TextView hint = findViewById(R.id.log_fullscreen_hint);
+        if (title != null) title.setTextColor(text);
+        if (hint != null) hint.setTextColor(dim);
+        if (logFullscreenText != null) logFullscreenText.setTextColor(text);
+        if (logFullscreenScroll != null) {
+            logFullscreenScroll.setBackgroundResource(R.drawable.log_fs_card_bg);
+        }
+        skinFsButton(btnLogCopyAll);
+        skinFsButton(btnLogFullscreenClose);
+        skinFsButton(btnLogCmdSend);
+        if (logCmdInput != null) {
+            logCmdInput.setTextColor(text);
+            logCmdInput.setHintTextColor(dim);
+            logCmdInput.setBackgroundResource(R.drawable.log_cmd_input_bg);
+        }
+        if (logCmdBar != null) logCmdBar.setBackgroundColor(bg);
+    }
+
+    /** 黑屏上的统一按钮样式：深色描边 + 浅色文字。 */
+    private void skinFsButton(Button b) {
+        if (b == null) return;
+        b.setBackgroundResource(R.drawable.btn_fs_dark);
+        b.setTextColor(getColor(R.color.log_fs_text));
+        b.setAllCaps(false);
+    }
+
+    /** 收起软键盘（发送指令 / 关闭全屏日志时调用）。 */
+    private void hideKeyboard(View anchor) {
+        if (anchor == null) return;
+        android.view.inputmethod.InputMethodManager imm =
+                (android.view.inputmethod.InputMethodManager)
+                        getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(anchor.getWindowToken(), 0);
+    }
+
+    /**
+     * 打开全屏日志查看：以当前日志缓冲生成一次快照，铺满页面并盖住底栏。
+     * 采用快照而非实时刷新，避免新日志插入打断用户的文本选择/复制；
+     * 想看最新内容关闭再打开即可（主日志区始终实时刷新）。
+     */
+    private void openLogFullscreen() {
+        if (logFullscreen == null || logFullscreenText == null) return;
+        StringBuilder sb = new StringBuilder();
+        for (String l : logBuffer) sb.append(l).append('\n');
+        logFullscreenText.setText(sb.toString());
+        // 打开时不要让输入框抢焦点弹出键盘遮住日志；同时按当前开发者模式刷新输入栏
+        if (logCmdInput != null) logCmdInput.clearFocus();
+        updateDeveloperUi();
+        logFullscreen.setVisibility(View.VISIBLE);
+        logFullscreen.bringToFront();
+        if (logFullscreenScroll != null) {
+            logFullscreenScroll.post(() -> logFullscreenScroll.fullScroll(View.FOCUS_DOWN));
+        }
+    }
+
+    /** 关闭全屏日志查看层，回到「请求&日志」页。 */
+    private void closeLogFullscreen() {
+        if (logFullscreen != null) logFullscreen.setVisibility(View.GONE);
+        hideKeyboard(logCmdInput);
+        if (logCmdInput != null) logCmdInput.clearFocus();
+    }
+
+    /** 复制全屏日志文本（所见即所得）到系统剪贴板。 */
+    private void copyAllLogs() {
+        String text = (logFullscreenText != null) ? logFullscreenText.getText().toString() : "";
+        if (text.isEmpty()) {
+            toast(getString(R.string.log_copy_empty));
+            return;
+        }
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null) return;
+        cm.setPrimaryClip(ClipData.newPlainText("SimpleFetchDroid Log", text));
+        int lines = 0;
+        for (int i = 0; i < text.length(); i++) if (text.charAt(i) == '\n') lines++;
+        toast(getString(R.string.log_copy_done, lines));
+    }
+
+    /** 按开发者模式开关刷新日志页 GET_DEVICEINFO 按钮与全屏日志指令输入栏的可见性。 */
+    private void updateDeveloperUi() {
+        boolean dev = prefs != null && prefs.isDeveloperModeEnabled();
+        if (btnDeviceInfoCmd != null) {
+            btnDeviceInfoCmd.setVisibility(dev ? View.VISIBLE : View.GONE);
+        }
+        if (logCmdBar != null) {
+            logCmdBar.setVisibility(dev ? View.VISIBLE : View.GONE);
+            if (!dev && logCmdInput != null) logCmdInput.setText("");
+        }
+    }
+
+    /**
+     * 全屏日志内开发者专属：手动输入指令并发送给全部已桥接快应用。
+     * 支持两种输入：指令名（如 GET_DEVICEINFO，自动包装成 SF 互联 JSON）或一段完整 JSON。
+     * 发送记录与设备回复会镜像追加到全屏日志，便于在全屏状态下直接看到结果。
+     */
+    private void sendCustomCommand() {
+        if (prefs == null || !prefs.isDeveloperModeEnabled()) {
+            toast(getString(R.string.dev_cmd_need_mode));
+            return;
+        }
+        String raw = (logCmdInput == null) ? "" : logCmdInput.getText().toString().trim();
+        if (raw.isEmpty()) {
+            toast(getString(R.string.log_cmd_empty));
+            return;
+        }
+        org.json.JSONObject msg = null;
+        String label;
+        if (raw.startsWith("{")) {
+            try {
+                msg = new org.json.JSONObject(raw);
+            } catch (Exception e) {
+                toast(getString(R.string.log_cmd_bad_json));
+                return;
+            }
+            label = msg.optString("type", "CUSTOM_JSON");
+        } else {
+            label = raw;
+        }
+        if (!sendCommandPayload(label, msg)) return;
+        if (logCmdInput != null) {
+            logCmdInput.setText("");
+            hideKeyboard(logCmdInput);
+            logCmdInput.clearFocus();
+        }
+    }
+
+    /**
+     * 开发者指令统一发送入口：校验设备与已桥接快应用，构造 JSON（preset 为空时按指令名包装），
+     * 逐个发送并把每条发送记录打印到主日志 + 全屏日志。返回是否发送成功。
+     * 校验顺序与 sendGetDeviceInfo() 保持一致，不改动原有按钮行为。
+     */
+    private boolean sendCommandPayload(String label, org.json.JSONObject preset) {
+        if (prefs == null || !prefs.isDeveloperModeEnabled()) {
+            toast(getString(R.string.dev_cmd_need_mode));
+            return false;
+        }
+        if (session == null || !session.isAuthed() || bridge == null) {
+            toast(getString(R.string.dev_cmd_no_device));
+            return false;
+        }
+        // 多设备：对所有在线且已桥接应用的设备发送
+        java.util.List<DeviceEntry> entries = getConnectedEntries();
+        int sent = 0;
+        org.json.JSONObject msg = preset;
+        if (msg == null) {
+            msg = new org.json.JSONObject();
+            try {
+                msg.put("type", label);
+                msg.put("status", "OK");
+                msg.put("data", new org.json.JSONObject());
+            } catch (Exception ignored) { }
+        }
+        String payload = msg.toString();
+        for (DeviceEntry e : entries) {
+            if (e.bridge == null) continue;
+            for (String pkg : e.bridge.getConnectedPackages()) {
+                e.bridge.sendJson(pkg, msg);
+                log("已发送 " + label + " → [" + e.name + "] " + pkg + "  " + payload, true);
+                sent++;
+            }
+        }
+        if (sent == 0) {
+            toast(getString(R.string.dev_cmd_no_app));
+            return false;
+        }
+        toast(getString(R.string.log_cmd_sent, sent, label));
+        if (logScroll != null) {
+            logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+        }
+        return true;
+    }
+
+    /**
+     * 开发者模式专属：向全部已桥接的快应用发送 GET_DEVICEINFO 指令（SF 互联 JSON）。
+     * 发送内容与设备回复都会写入日志区，便于调试设备信息上报。
+     */
+    private void sendGetDeviceInfo() {
+        if (prefs == null || !prefs.isDeveloperModeEnabled()) {
+            toast(getString(R.string.dev_cmd_need_mode));
+            return;
+        }
+        if (session == null || !session.isAuthed() || bridge == null) {
+            toast(getString(R.string.dev_cmd_no_device));
+            return;
+        }
+        org.json.JSONObject msg = new org.json.JSONObject();
+        try {
+            msg.put("type", "GET_DEVICEINFO");
+            msg.put("status", "OK");
+            msg.put("data", new org.json.JSONObject());
+        } catch (Exception ignored) { }
+        String payload = msg.toString();
+        // 多设备：对所有在线且已桥接应用的设备发送
+        int sent = 0;
+        for (DeviceEntry e : getConnectedEntries()) {
+            if (e.bridge == null) continue;
+            for (String pkg : e.bridge.getConnectedPackages()) {
+                e.bridge.sendJson(pkg, msg);
+                log("已发送 GET_DEVICEINFO → [" + e.name + "] " + pkg + "  " + payload);
+                sent++;
+            }
+        }
+        if (sent == 0) {
+            toast(getString(R.string.dev_cmd_no_app));
+            return;
+        }
+        toast(getString(R.string.dev_cmd_sent, sent));
+        if (logScroll != null) {
+            logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+        }
+    }
+
+    // ==================== 快速绑定到 MingChengAPI 账号（基础版） ====================
+
+    /**
+     * 主页入口第一步：点击入口卡片弹出「准备快速绑定」弹窗，含「以下信息来源于 X（包名）」
+     * 说明（激活类型选项已移除）。点击「已准备，开始」后**不关闭弹窗**，而是隐藏
+     * 开始按钮、展开进度条与「正在进行的操作」文字，由读取流程实时更新；流程结束才切换
+     * 到结果弹窗。「取消 / 取消读取」始终可见，进行中点击会中止流程。
+     */
+    private void showBindReadyDialog() {
+        if (isFinishing()) return;
+        if (bindFlowActive) {
+            toast(getString(R.string.bind_running));
+            return;
+        }
+        final Dialog d = new Dialog(this, R.style.AppTheme_Dialog_MD3);
+        View v = getLayoutInflater().inflate(R.layout.dialog_bind_progress, null);
+        d.setContentView(v);
+        d.setCanceledOnTouchOutside(true);
+        bindProgressDialog = d;
+        bindProgressArea = v.findViewById(R.id.bind_progress_area);
+        bindButtonBar = v.findViewById(R.id.bind_button_bar);
+        bindProgressBar = v.findViewById(R.id.bind_progress_bar);
+        bindProgressText = v.findViewById(R.id.bind_progress_text);
+        bindProgressCount = v.findViewById(R.id.bind_progress_count);
+        bindSourceText = v.findViewById(R.id.bind_source_text);
+        bindCancelBtn = v.findViewById(R.id.dlg_confirm_cancel);
+        Button ok = v.findViewById(R.id.dlg_confirm_ok);
+        // 读取过程中不提供「一键绑定」按钮（含 3/4 项时也不显示）：
+        // 该入口只在读取完成后的结果弹窗中给出，避免中途误点中断读取流程。
+
+        // 打开弹窗即按当前已桥接快应用渲染来源；设备回复到达后会更新为实际回复来源
+        resolveBindSource();
+        bindSourceText.setText(bindSourceLabel());
+        // 进度条统一为倾斜几何的固定蓝（两套主题一致）
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            bindProgressBar.setIndeterminateTintList(
+                    android.content.res.ColorStateList.valueOf(accent()));
+        }
+
+        ok.setOnClickListener(x -> {
+            // 关键：不 dismiss，弹窗保持显示并切换到进度态
+            bindButtonBar.setVisibility(View.GONE);
+            bindProgressArea.setVisibility(View.VISIBLE);
+            bindCancelBtn.setText(R.string.bind_progress_cancel);
+            bindProgressBar.setProgress(0);
+            startBindFlow();
+        });
+        bindCancelBtn.setOnClickListener(x -> {
+            if (bindFlowActive) cancelBindFlow();
+            else dismissBindProgress();
+        });
+        d.setOnDismissListener(dlg -> {
+            if (bindProgressDialog == d) bindProgressDialog = null;
+        });
+
+        skinObliqueDialog(v);
+        // 换肤会统一染色 TextView，这里把来源 / 进度文字恢复为蓝色或亮色
+        if (prefs != null && prefs.isObliqueStyle()) {
+            bindSourceText.setTextColor(accent());
+            bindProgressText.setTextColor(getColor(R.color.oblique_ink));
+            bindProgressCount.setTextColor(getColor(R.color.oblique_dim));
+        }
+        d.show();
+        Window w = d.getWindow();
+        if (w != null) {
+            float density = getResources().getDisplayMetrics().density;
+            int maxWidth = (int) Math.min(
+                    getResources().getDisplayMetrics().widthPixels * 0.92f,
+                    400f * density);
+            w.setLayout(maxWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    /** 按当前已桥接快应用生成「应用名（包名）」来源描述，多个用「、」连接。 */
+    private void resolveBindSource() {
+        if (bridge == null) return;
+        List<String> targets = bridge.getConnectedPackages();
+        if (targets.isEmpty()) return;
+        StringBuilder sb = new StringBuilder();
+        for (String pkg : targets) {
+            if (sb.length() > 0) sb.append('、');
+            Wear.AppItem app = apps.get(pkg);
+            String name = (app != null && app.appName != null && !app.appName.isEmpty())
+                    ? app.appName : pkg;
+            // 未上报应用名时不重复写成「包名（包名）」
+            if (name.equals(pkg)) sb.append(pkg);
+            else sb.append(name).append('（').append(pkg).append('）');
+        }
+        bindSourceDesc = sb.toString();
+    }
+
+    /** 设备回复到达后把来源收敛为「实际回复的桥接应用」，比桥接列表更准确。 */
+    private void updateBindSourceFromReply(String pkgName) {
+        if (pkgName == null || pkgName.isEmpty()) return;
+        Wear.AppItem app = apps.get(pkgName);
+        String name = (app != null && app.appName != null && !app.appName.isEmpty())
+                ? app.appName : pkgName;
+        bindSourceDesc = name.equals(pkgName) ? pkgName : name + "（" + pkgName + "）";
+        if (bindSourceText != null) bindSourceText.setText(bindSourceLabel());
+    }
+
+    private String bindSourceLabel() {
+        return getString(R.string.bind_source_from,
+                bindSourceDesc == null || bindSourceDesc.isEmpty()
+                        ? getString(R.string.bind_source_unknown) : bindSourceDesc);
+    }
+
+    /** 更新进度弹窗的进度条、当前操作文字与已读取项数（主线程安全，弹窗已关闭则忽略）。 */
+    private void updateBindProgress(String op, int percent) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post(() -> updateBindProgress(op, percent));
+            return;
+        }
+        if (bindProgressDialog == null || !bindProgressDialog.isShowing()) return;
+        if (bindProgressBar != null) {
+            bindProgressBar.setProgress(Math.max(0, Math.min(100, percent)));
+        }
+        if (bindProgressText != null) bindProgressText.setText(op);
+        if (bindProgressCount != null) {
+            bindProgressCount.setText(
+                    getString(R.string.bind_progress_count, bindProgressGot()));
+        }
+    }
+
+    private int bindProgressGot() {
+        return (bindProduct != null ? 1 : 0) + (bindDeviceId != null ? 1 : 0)
+                + (bindSerial != null ? 1 : 0) + (bindApiKey != null ? 1 : 0);
+    }
+
+    /** 前置条件不满足时把进度弹窗恢复成可选择状态，方便用户桥接后直接再点开始。 */
+    private void restoreBindReadyState() {
+        if (bindProgressArea != null) bindProgressArea.setVisibility(View.GONE);
+        if (bindButtonBar != null) bindButtonBar.setVisibility(View.VISIBLE);
+        if (bindCancelBtn != null) bindCancelBtn.setText(R.string.cancel);
+    }
+
+    /** 读取过程中点击「取消读取」：撤掉定时任务、复位状态并关闭进度弹窗。 */
+    private void cancelBindFlow() {
+        bindFlowActive = false;
+        bindResultShown = false;
+        main.removeCallbacks(bindTimeoutTask);
+        if (bindSecondTask != null) main.removeCallbacks(bindSecondTask);
+        log(getString(R.string.bind_log_cancel), true);
+        dismissBindProgress();
+        toast(getString(R.string.bind_cancelled));
+    }
+
+    private void dismissBindProgress() {
+        if (bindProgressDialog != null && bindProgressDialog.isShowing()) {
+            bindProgressDialog.dismiss();
+        }
+        bindProgressDialog = null;
+    }
+
+    /**
+     * 前置条件未满足时不静默返回：用同一套确认弹窗明确告知原因，避免用户以为「点了开始没反应」。
+     * 复用 dialog_confirm.xml，隐藏「取消」，只保留一个「知道了」按钮。
+     */
+    private void showBindBlockedDialog(String reason) {
+        if (isFinishing()) return;
+        final Dialog d = new Dialog(this, R.style.AppTheme_Dialog_MD3);
+        View v = getLayoutInflater().inflate(R.layout.dialog_confirm, null);
+        d.setContentView(v);
+        d.setCanceledOnTouchOutside(true);
+
+        ((TextView) v.findViewById(R.id.dlg_confirm_title))
+                .setText(R.string.bind_ready_title);
+        ((TextView) v.findViewById(R.id.dlg_confirm_msg)).setText(reason);
+        Button ok = v.findViewById(R.id.dlg_confirm_ok);
+        ok.setText(R.string.bind_got_it);
+        ok.setOnClickListener(x -> d.dismiss());
+        v.findViewById(R.id.dlg_confirm_cancel).setVisibility(View.GONE);
+
+        skinObliqueDialog(v);
+        d.show();
+        Window w = d.getWindow();
+        if (w != null) {
+            float density = getResources().getDisplayMetrics().density;
+            int maxWidth = (int) Math.min(
+                    getResources().getDisplayMetrics().widthPixels * 0.92f,
+                    400f * density);
+            w.setLayout(maxWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    /**
+     * 读取流程：先向全部已桥接快应用发送 GET_DEVICEINFO，等待 2 秒后再发送 GET_APIKEY。
+     * 设备回复在 onInterconnectMessage → handleBindMessage 中解析 product/deviceId/serial 与
+     * data(APIKEY)；四项齐全或 12 秒超时后弹出结果弹窗，任一项都可点击复制。
+     * 由「准备快速绑定」弹窗的「已准备，开始」按钮触发，此时才校验设备与桥接状态。
+     */
+    private void startBindFlow() {
+        if (bindFlowActive) {
+            toast(getString(R.string.bind_running));
+            return;
+        }
+        if (session == null || !session.isAuthed() || bridge == null) {
+            restoreBindReadyState();
+            String reason = getString(R.string.bind_block_no_device);
+            log(reason, true);
+            showBindBlockedDialog(reason);
+            return;
+        }
+        List<String> targets = bridge.getConnectedPackages();
+        if (targets.isEmpty()) {
+            restoreBindReadyState();
+            String reason = getString(R.string.bind_block_no_app);
+            log(reason, true);
+            showBindBlockedDialog(reason);
+            return;
+        }
+        bindDialogRetry = 0;
+        bindFlowActive = true;
+        bindResultShown = false;
+        bindProduct = bindDeviceId = bindSerial = bindApiKey = null;
+        resolveBindSource();
+        if (bindSourceText != null) bindSourceText.setText(bindSourceLabel());
+        log(getString(R.string.bind_log_source,
+                bindSourceDesc == null ? getString(R.string.bind_source_unknown)
+                        : bindSourceDesc), true);
+        toast(getString(R.string.bind_start));
+        log(getString(R.string.bind_log_start), true);
+        log(getString(R.string.bind_log_targets, targets.size()), true);
+
+        updateBindProgress(getString(R.string.bind_progress_step1), 10);
+        sendBindCommand("GET_DEVICEINFO", targets);
+        // 第一条已发出：显示「等待 2 秒」这一正在进行的操作
+        updateBindProgress(getString(R.string.bind_progress_step2), 35);
+        if (bindSecondTask != null) main.removeCallbacks(bindSecondTask);
+        bindSecondTask = () -> {
+            if (!bindFlowActive) return;
+            sendBindCommand("GET_APIKEY", targets);
+        };
+        // 执行完一条，等待 2 秒再执行另一条
+        main.postDelayed(bindSecondTask, 2000);
+        main.removeCallbacks(bindTimeoutTask);
+        main.postDelayed(bindTimeoutTask, 12000);
+    }
+
+    /** 向所有目标快应用发送一条 SF 互联 JSON 指令，并把发送内容写进日志。 */
+    private void sendBindCommand(String type, List<String> targets) {
+        org.json.JSONObject msg = new org.json.JSONObject();
+        try {
+            msg.put("type", type);
+            msg.put("status", "OK");
+            msg.put("data", new org.json.JSONObject());
+        } catch (Exception ignored) { }
+        String payload = msg.toString();
+        if ("GET_DEVICEINFO".equals(type)) {
+            updateBindProgress(getString(R.string.bind_progress_step1), 20);
+        } else {
+            updateBindProgress(getString(R.string.bind_progress_step3), 55);
+        }
+        for (String pkg : targets) {
+            if (bridge == null) break;
+            bridge.sendJson(pkg, msg);
+            log(getString(R.string.bind_log_sent, type, pkg) + "  " + payload, true);
+        }
+    }
+
+    /**
+     * 解析设备回复：按字段特征区分两类指令。
+     * GET_DEVICEINFO 回复含 product / deviceId / serial（可能嵌套在 data 对象里）；
+     * GET_APIKEY 回复的 data 是 APIKEY 字符串（也兼容 apiKey / key / token 等命名）。
+     */
+    private void handleBindMessage(String pkgName, String text) {
+        if (!bindFlowActive || text == null) return;
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(text.trim());
+            String type = o.optString("type", "").toUpperCase(Locale.ROOT);
+            // SF_ 开头是桥接协议内部消息（含 HTTP 代理响应等），不参与绑定解析
+            if (type.startsWith("SF_")) return;
+            String product = jsonFindString(o, "product");
+            String deviceId = jsonFindString(o, "deviceId");
+            String serial = jsonFindString(o, "serial");
+            boolean deviceInfo = type.contains("DEVICEINFO")
+                    || (!type.contains("APIKEY")
+                    && (product != null || deviceId != null || serial != null));
+            if (deviceInfo) {
+                boolean got = product != null || deviceId != null || serial != null;
+                if (product != null) bindProduct = product;
+                if (deviceId != null) bindDeviceId = deviceId;
+                if (serial != null) bindSerial = serial;
+                log(getString(R.string.bind_log_device,
+                        nz(bindProduct), nz(bindDeviceId), nz(bindSerial)), true);
+                if (got) {
+                    updateBindSourceFromReply(pkgName);
+                    updateBindProgress(
+                            getString(R.string.bind_progress_device, bindProgressGot()), 75);
+                }
+                // 3/4 项时不显示「一键绑定」按钮：四项读齐后由结果弹窗统一提供入口
+            } else {
+                String key = jsonFindApiKey(o);
+                if (key != null) {
+                    bindApiKey = key;
+                    log(getString(R.string.bind_log_apikey) + "  " + key, true);
+                    updateBindSourceFromReply(pkgName);
+                    updateBindProgress(
+                            getString(R.string.bind_progress_apikey, bindProgressGot()), 90);
+                }
+            }
+            if (bindProduct != null && bindDeviceId != null
+                    && bindSerial != null && bindApiKey != null) {
+                finishBindFlow();
+            }
+        } catch (Exception e) {
+            // 解析失败不再静默吞掉：把异常与原文片段写进日志，便于定位设备回复格式问题
+            log(getString(R.string.bind_log_parse_fail,
+                    e.getClass().getSimpleName(), snippet(text)), true);
+        }
+    }
+
+    private String nz(String s) { return s == null ? "-" : s; }
+
+    /** 截取回复原文前 160 字符用于诊断日志，避免超长内容刷屏。 */
+    private String snippet(String s) {
+        if (s == null) return "";
+        String t = s.replace('\n', ' ').replace('\r', ' ').trim();
+        return t.length() > 160 ? t.substring(0, 160) + "…" : t;
+    }
+
+    /** 递归在 JSONObject / JSONArray 中查找指定键的第一个非空字符串值（键名忽略大小写与下划线）。 */
+    private String jsonFindString(Object node, String key) {
+        if (node instanceof org.json.JSONObject) {
+            org.json.JSONObject o = (org.json.JSONObject) node;
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                Object v = o.opt(k);
+                if (normKey(k).equals(normKey(key))) {
+                    if (v instanceof String && !((String) v).isEmpty()) return (String) v;
+                    if (v != null && !(v instanceof org.json.JSONObject)
+                            && !(v instanceof org.json.JSONArray)) {
+                        String s = String.valueOf(v);
+                        if (!s.isEmpty() && !"null".equals(s)) return s;
+                    }
+                }
+                String found = jsonFindString(v, key);
+                if (found != null) return found;
+            }
+        } else if (node instanceof org.json.JSONArray) {
+            org.json.JSONArray a = (org.json.JSONArray) node;
+            for (int i = 0; i < a.length(); i++) {
+                String found = jsonFindString(a.opt(i), key);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    /** 键名归一化：deviceId / device_id / Device-ID 视作同一个字段。 */
+    private String normKey(String s) {
+        return s.replace("_", "").replace("-", "").toLowerCase(Locale.ROOT);
+    }
+
+    /** 从 GET_APIKEY 回复里取 APIKEY：优先 data，其次 apiKey / key / token 等常见命名。 */
+    private String jsonFindApiKey(org.json.JSONObject o) {
+        String data = jsonFindString(o, "data");
+        if (isPlausibleKey(data)) return data;
+        for (String k : new String[]{"apiKey", "key", "token", "apikey"}) {
+            String v = jsonFindString(o, k);
+            if (isPlausibleKey(v)) return v;
+        }
+        return null;
+    }
+
+    private boolean isPlausibleKey(String s) {
+        return s != null && s.length() >= 8 && !s.startsWith("{");
+    }
+
+    /** 四项齐全或超时：结束流程并弹出结果（缺失项显示「未读取到」）。 */
+    private void finishBindFlow() {
+        // 兜底：无论由设备回复还是超时任务触发，都保证在主线程结束流程并显示弹窗
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post(this::finishBindFlow);
+            return;
+        }
+        if (!bindFlowActive || bindResultShown) return;
+        bindResultShown = true;
+        bindFlowActive = false;
+        main.removeCallbacks(bindTimeoutTask);
+        if (bindSecondTask != null) main.removeCallbacks(bindSecondTask);
+        if (bindProduct == null || bindDeviceId == null
+                || bindSerial == null || bindApiKey == null) {
+            log(getString(R.string.bind_log_timeout), true);
+            updateBindProgress(getString(R.string.bind_progress_timeout), 95);
+        }
+        int got = bindProgressGot();
+        // 进度条走到 100%、显示「读取完成」，随后关闭进度弹窗并弹出结果弹窗
+        updateBindProgress(getString(R.string.bind_progress_done, got), 100);
+        log(getString(R.string.bind_log_show, got), true);
+        dismissBindProgress();
+        try {
+            showBindResultDialog();
+        } catch (Exception e) {
+            // 万一弹窗仍显示失败：复位状态并安排重试，避免「流程结束但一个弹窗都没有」
+            bindResultShown = false;
+            bindFlowActive = true;
+            if (bindDialogRetry < 2) {
+                bindDialogRetry++;
+                log(getString(R.string.bind_log_dialog_failed, e.toString()), true);
+                main.removeCallbacks(bindTimeoutTask);
+                main.postDelayed(bindTimeoutTask, 2000);
+            } else {
+                log(getString(R.string.bind_log_dialog_give_up), true);
+            }
+        }
+    }
+
+    /**
+     * 结果弹窗「前往 用户中心进行绑定」：不再打开独立覆盖页，改为切到「账号」Tab
+     * 并在其常驻 WebView 中加载 /user/devices，同时显示顶部信息浮窗。
+     */
+    private void openBindWeb() {
+        log(getString(R.string.bind_log_open_user), true);
+        openAccountBindPage(AccountPage.DEVICES_URL, false);
+    }
+
+    /**
+     * 统一入口：切到「账号」Tab 并让同一个 WebView 加载目标网页。
+     * 未登录时在网页内完成登录后 Cookie 会留在账号页 WebView 中，
+     * 不再出现「绑定页登录了、账号页仍是未登录」的不同步问题。
+     */
+    private void openAccountBindPage(String url, boolean oneKey) {
+        // 旧的独立绑定覆盖层不再使用，确保不会盖在账号页上
+        if (bindWebLayer != null) bindWebLayer.setVisibility(View.GONE);
+        if (accountPage == null) return;
+        bindFlowUrl = url;
+        bindFlowOneKey = oneKey;
+        accountPage.openBindFlow(bindProduct, bindDeviceId, bindSerial, bindApiKey,
+                bindSourceDesc, url, oneKey);
+        switchTab(BottomTabBar.TAB_ACCOUNT, true);
+    }
+
+    /** 已停用：旧的独立绑定覆盖层不再打开，保留供 BindWebPage 构造回调引用。 */
+    private void closeBindWeb() {
+        if (bindWebPage != null) bindWebPage.hide();
+        if (bindWebLayer != null) bindWebLayer.setVisibility(View.GONE);
+        showBindDoneDialog();
+    }
+
+    /**
+     * 账号页顶栏「我已完成」触发的确认弹窗：点击「我已完成」时网页已先返回网站首页
+     * /user/overview 并结束绑定流程，此处只负责确认入口是否隐藏。三个选项：
+     * 「尚未完成」→ 重新进入绑定流程，加载刚才的 /user/devices 或 /bind 页继续绑定；
+     * 「已完成，并隐藏该选项」→ 持久化隐藏主页快速绑定入口，仍可在设置页再次绑定；
+     * 「忽略」→ 仅关闭提示，不做任何更改（不隐藏入口、不重开绑定页、不改设置）。
+     * 复用 dialog_confirm.xml 与 skinObliqueDialog()，两套主题都换肤。
+     */
+    // ==================== 上次闪退提醒 ====================
+
+    /** 启动后检测上次异常退出：有记录则弹提醒（摘要读取后即清除，避免每次启动重复弹）。 */
+    private void checkLastCrashAndReport() {
+        String last = CrashReporter.consumeLastCrash(this);
+        if (last == null || last.trim().isEmpty()) return;
+        main.postDelayed(() -> {
+            if (!isFinishing()) showCrashReportDialog(last);
+        }, 500);
+    }
+
+    /**
+     * 闪退提醒弹窗：标题 / 小字 / 可能闪退原因（通俗说明 + 异常摘要）/ 三个按钮。
+     * 「读取并分享日志」打开日志页并自动读取+分享；「查看日志」仅自动读取；
+     * 「忽略」只关闭弹窗，不做任何其他更改。
+     */
+    private void showCrashReportDialog(String detail) {
+        if (isFinishing()) return;
+        final Dialog d = new Dialog(this, R.style.AppTheme_Dialog_MD3);
+        View v = getLayoutInflater().inflate(R.layout.dialog_crash_report, null);
+        d.setContentView(v);
+        d.setCanceledOnTouchOutside(false);
+        d.setCancelable(true);
+        ((TextView) v.findViewById(R.id.dlg_crash_reason)).setText(crashReasonText(detail));
+        v.findViewById(R.id.dlg_crash_share).setOnClickListener(x -> {
+            d.dismiss();
+            openLogs(true, true);
+        });
+        v.findViewById(R.id.dlg_crash_view).setOnClickListener(x -> {
+            d.dismiss();
+            openLogs(true, false);
+        });
+        v.findViewById(R.id.dlg_crash_ignore).setOnClickListener(x -> d.dismiss());
+        skinObliqueDialog(v);
+        d.show();
+        Window w = d.getWindow();
+        if (w != null) {
+            float density = getResources().getDisplayMetrics().density;
+            int maxWidth = (int) Math.min(
+                    getResources().getDisplayMetrics().widthPixels * 0.92f,
+                    420f * density);
+            w.setLayout(maxWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    /** 打开日志页；readCrash=自动读取闪退日志，share=读取后自动分享。 */
+    private void openLogs(boolean readCrash, boolean share) {
+        Intent i = new Intent(this, LogsActivity.class);
+        if (readCrash) i.putExtra(LogsActivity.EXTRA_AUTO_READ_CRASH, true);
+        if (share) i.putExtra(LogsActivity.EXTRA_AUTO_SHARE, true);
+        startActivity(i);
+    }
+
+    /** 把异常摘要映射成通俗的「可能闪退原因」；原文附在后面供开发者参考。 */
+    private String crashReasonText(String detail) {
+        StringBuilder sb = new StringBuilder();
+        String d = detail == null ? "" : detail;
+        String lower = d.toLowerCase(Locale.US);
+        sb.append("根据上次退出的异常信息，可能原因如下：\n");
+        if (lower.contains("outofmemory") || lower.contains("oom")) {
+            sb.append("• 内存不足：背景图过大或同时打开过多应用，建议降低背景模糊强度或重启设备。\n");
+        } else if (lower.contains("nullpointer")) {
+            sb.append("• 空引用：某处数据尚未初始化就被访问，多发生在设备连接状态切换时。\n");
+        } else if (lower.contains("resources$notfound") || lower.contains("resourcesnotfound")) {
+            sb.append("• 资源缺失：系统主题或资源异常，建议重启应用或恢复默认主题。\n");
+        } else if (lower.contains("securityexception") || lower.contains("permission")) {
+            sb.append("• 权限不足：蓝牙/存储/通知权限被系统回收，请重新授予应用权限。\n");
+        } else if (lower.contains("bluetooth") || lower.contains("gatt") || lower.contains("ble")) {
+            sb.append("• 蓝牙连接异常：设备断开或信号不稳，建议靠近设备后重试。\n");
+        } else if (lower.contains("webview") || lower.contains("account")) {
+            sb.append("• 网页加载异常：账号页因网络或 Cookie 失效出错，可重试或重新登录。\n");
+        } else {
+            sb.append("• 未知异常：可能是系统资源紧张或兼容性问题，建议重启应用后重试。\n");
+        }
+        sb.append("• 其他：应用版本与系统/设备存在兼容性问题，请更新到最新版本。\n");
+        if (d.trim().isEmpty()) {
+            sb.append("\n").append(getString(R.string.crash_report_no_detail));
+        } else {
+            sb.append("\n异常摘要：\n").append(d);
+        }
+        return sb.toString();
+    }
+
+    // ==================== 快速绑定完成确认 ====================
+    private void showBindDoneDialog() {
+        if (isFinishing()) return;
+        final Dialog d = new Dialog(this, R.style.AppTheme_Dialog_MD3);
+        View v = getLayoutInflater().inflate(R.layout.dialog_confirm, null);
+        d.setContentView(v);
+        d.setCanceledOnTouchOutside(false);
+        d.setCancelable(true);   // 返回键由 onBackPressed 统一关闭，避免窗口泄漏
+        bindDoneDialog = d;
+        d.setOnDismissListener(dlg -> {
+            if (bindDoneDialog == d) bindDoneDialog = null;
+        });
+        ((TextView) v.findViewById(R.id.dlg_confirm_title))
+                .setText(R.string.bind_done_title);
+        TextView msg = v.findViewById(R.id.dlg_confirm_msg);
+        msg.setText(R.string.bind_done_msg);
+        msg.setTextSize(12);   // 标题下方小字
+        Button yes = v.findViewById(R.id.dlg_confirm_ok);
+        Button notYet = v.findViewById(R.id.dlg_confirm_cancel);
+        yes.setText(R.string.bind_done_yes);
+        notYet.setText(R.string.bind_done_not_yet);
+        yes.setOnClickListener(x -> {
+            prefs.setBindEntryHidden(true);
+            View card = findViewById(R.id.bind_card);
+            if (card != null) card.setVisibility(View.GONE);
+            if (accountPage != null) accountPage.clearBindFlow();
+            log(getString(R.string.bind_log_done_yes), true);
+            d.dismiss();
+            toast(getString(R.string.bind_entry_hidden_toast));
+        });
+        notYet.setOnClickListener(x -> {
+            log(getString(R.string.bind_log_done_no), true);
+            d.dismiss();
+            // 点「我已完成」时网页已回到网站首页，这里重新进入绑定流程加载原绑定页继续
+            openAccountBindPage(bindFlowUrl != null ? bindFlowUrl : AccountPage.DEVICES_URL,
+                    bindFlowOneKey);
+        });
+        // 「忽略」：仅关闭提示，不隐藏入口、不重新打开绑定页、不改动任何设置
+        Button ignore = v.findViewById(R.id.dlg_confirm_neutral);
+        ignore.setVisibility(View.VISIBLE);
+        ignore.setText(R.string.bind_done_ignore);
+        ignore.setOnClickListener(x -> d.dismiss());
+        skinObliqueDialog(v);
+        d.show();
+        Window w = d.getWindow();
+        if (w != null) {
+            float density = getResources().getDisplayMetrics().density;
+            int maxWidth = (int) Math.min(
+                    getResources().getDisplayMetrics().widthPixels * 0.92f,
+                    400f * density);
+            w.setLayout(maxWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    /** 设置页「快速绑定MingChengAPI账号」入口：与主页卡片一致，直接弹准备框开始读取。 */
+    private void startBindFromSettings() {
+        showBindReadyDialog();
+    }
+
+    /** 一键绑定三项（product / deviceId / serial）是否已读取完整；未齐时提示。 */
+    private boolean bindOneKeyReady() {
+        if (bindProduct != null && bindDeviceId != null && bindSerial != null) return true;
+        toast(getString(R.string.bind_onekey_missing));
+        return false;
+    }
+
+    /**
+     * 拼接一键绑定链接：
+     * https://api.b4qaq.cn/bind?deviceName=[product]&deviceId=[deviceId]&onlyId=[serial]
+     * 三个值均做 URL 编码，来源于 GET_DEVICEINFO 的设备回复。
+     */
+    private String buildBindUrl() {
+        return "https://api.b4qaq.cn/bind?deviceName=" + Uri.encode(bindProduct)
+                + "&deviceId=" + Uri.encode(bindDeviceId)
+                + "&onlyId=" + Uri.encode(bindSerial);
+    }
+
+    /** 一键绑定：在「账号」Tab 的常驻 WebView 中打开拼接好的 /bind 页面（无需 APIKEY）。 */
+    private void openBindOneKey() {
+        if (!bindOneKeyReady()) return;
+        String url = buildBindUrl();
+        log(getString(R.string.bind_log_onekey) + url, true);
+        openAccountBindPage(url, true);
+    }
+
+    /** 结果弹窗：四项信息各占一行，点击整行复制；另有复制全部与关闭。 */
+    private void showBindResultDialog() {
+        // 双保险：即便被非 UI 线程直接调用，也切回主线程再创建 Dialog
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post(this::showBindResultDialog);
+            return;
+        }
+        if (isFinishing()) return;
+        final Dialog d = new Dialog(this, R.style.AppTheme_Dialog_MD3);
+        View v = getLayoutInflater().inflate(R.layout.dialog_bind_result, null);
+        d.setContentView(v);
+        d.setCanceledOnTouchOutside(true);
+
+        final int[] rowIds = {R.id.bind_row_product, R.id.bind_row_device_id,
+                R.id.bind_row_serial, R.id.bind_row_apikey};
+        final int[] valueIds = {R.id.bind_value_product, R.id.bind_value_device_id,
+                R.id.bind_value_serial, R.id.bind_value_apikey};
+        final String[] labels = {getString(R.string.bind_label_product),
+                getString(R.string.bind_label_device_id),
+                getString(R.string.bind_label_serial),
+                getString(R.string.bind_label_apikey)};
+        final String[] values = {bindProduct, bindDeviceId, bindSerial, bindApiKey};
+
+        // 信息来源：以下信息来源于 [当前桥接应用名]（应用包名）
+        final TextView src = v.findViewById(R.id.bind_source_text);
+        src.setText(bindSourceLabel());
+        // 信息分类标题（仅作归类说明，不再是可选中的激活类型）
+        final TextView g1 = v.findViewById(R.id.bind_group1_title);
+        final TextView g2 = v.findViewById(R.id.bind_group2_title);
+        g1.setText(R.string.bind_group1);
+        g2.setText(R.string.bind_group2);
+
+        for (int i = 0; i < rowIds.length; i++) {
+            final String label = labels[i];
+            final String value = values[i];
+            TextView tv = v.findViewById(valueIds[i]);
+            tv.setText(value == null ? getString(R.string.bind_not_found) : value);
+            v.findViewById(rowIds[i]).setOnClickListener(x -> copyBindValue(label, value));
+        }
+
+        ((Button) v.findViewById(R.id.dlg_connect))
+                .setOnClickListener(x -> copyBindAll(labels, values));
+        ((Button) v.findViewById(R.id.dlg_cancel)).setOnClickListener(x -> d.dismiss());
+        // 一键绑定：拼接 deviceName/deviceId/onlyId 后在「账号」Tab 打开 /bind 链接（无需 APIKEY）
+        ((Button) v.findViewById(R.id.btn_bind_onekey)).setOnClickListener(x -> {
+            d.dismiss();
+            openBindOneKey();
+        });
+        // 读取完成后前往用户中心绑定：关闭结果弹窗，切到「账号」Tab 并显示信息浮窗
+        ((Button) v.findViewById(R.id.btn_bind_goto)).setOnClickListener(x -> {
+            d.dismiss();
+            openBindWeb();
+        });
+
+        skinObliqueDialog(v);
+        if (prefs != null && prefs.isObliqueStyle()) {
+            int panel2 = getColor(R.color.oblique_panel2);
+            int line = getColor(R.color.oblique_line);
+            int ink = getColor(R.color.oblique_ink);
+            for (int rowId : rowIds) {
+                v.findViewById(rowId).setBackground(new SlantDrawable(panel2, line, dp(1)));
+            }
+            for (int valueId : valueIds) {
+                ((TextView) v.findViewById(valueId)).setTextColor(ink);
+            }
+            src.setTextColor(accent());
+            g1.setTextColor(accent());
+            g2.setTextColor(accent());
+        }
+        d.show();
+        log(getString(R.string.bind_log_dialog_shown), true);
+        Window w = d.getWindow();
+        if (w != null) {
+            float density = getResources().getDisplayMetrics().density;
+            int maxWidth = (int) Math.min(
+                    getResources().getDisplayMetrics().widthPixels * 0.94f,
+                    420f * density);
+            w.setLayout(maxWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    /** 复制单项；未读取到时给出提示而不是复制占位文字。 */
+    private void copyBindValue(String label, String value) {
+        if (value == null || value.isEmpty()) {
+            toast(getString(R.string.bind_copy_empty));
+            return;
+        }
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null) return;
+        cm.setPrimaryClip(ClipData.newPlainText("MingChengAPI", value));
+        toast(getString(R.string.bind_copied, label));
+    }
+
+    /** 复制全部：按「标签: 值」逐行拼接，跳过未读取到的项。 */
+    private void copyBindAll(String[] labels, String[] values) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < labels.length; i++) {
+            if (values[i] == null || values[i].isEmpty()) continue;
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(labels[i]).append(": ").append(values[i]);
+        }
+        if (sb.length() == 0) {
+            toast(getString(R.string.bind_copy_empty));
+            return;
+        }
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null) return;
+        cm.setPrimaryClip(ClipData.newPlainText("MingChengAPI", sb.toString()));
+        toast(getString(R.string.bind_copied_all));
+    }
+
     private void log(String line) {
+        log(line, false);
+    }
+
+    /**
+     * @param mirrorToFullscreen 为 true 时，若全屏日志正处于打开状态，把这一行同步追加到
+     *   全屏日志文本（用于开发者指令的发送记录与设备回复）；普通日志仍保持打开瞬间的快照，
+     *   不会打断用户的长按选择 / 复制。
+     */
+    private void log(String line, boolean mirrorToFullscreen) {
         runOnUiThread(() -> {
             String entry = timeFmt.format(new Date()) + "  " + line;
             logBuffer.addLast(entry);
             while (logBuffer.size() > 400) logBuffer.removeFirst();
             StringBuilder sb = new StringBuilder();
             for (String l : logBuffer) sb.append(l).append('\n');
-            logText.setText(sb.toString());
-            logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+            final ScrollView sc = logScroll;
+            if (logText != null) logText.setText(sb.toString());
+            if (sc != null) sc.post(() -> sc.fullScroll(View.FOCUS_DOWN));
+            if (mirrorToFullscreen && logFullscreen != null
+                    && logFullscreen.getVisibility() == View.VISIBLE
+                    && logFullscreenText != null) {
+                logFullscreenText.append(entry + "\n");
+                if (logFullscreenScroll != null) {
+                    logFullscreenScroll.post(() -> logFullscreenScroll.fullScroll(View.FOCUS_DOWN));
+                }
+            }
         });
+        // 持久化到「手环日志」文件（连接 / 会话 / 认证 / 桥接等全部事件统一入口）
+        BandLogger.record(this, line);
     }
 
     private void toast(String s) {
@@ -1397,28 +4580,43 @@ public class MainActivity extends Activity implements
 
     @Override
     protected void onDestroy() {
-        boolean keepAlive = session != null && session.isAuthed();
-        if (keepAlive) {
-            // 会话仍活跃：切换为静默监听（后台继续处理请求，UI 销毁不影响 BLE/桥接）
-            DetachedListener dummy = new DetachedListener();
-            ble.setListener(dummy);
-            session.setListener(dummy);
-            bridge.setListener(dummy);
-            log("界面已退出，后台继续为快应用处理请求");
+        // 账号页 / 设备绑定页 WebView 常驻内嵌，只有 Activity 真正销毁时才释放
+        if (accountPage != null) accountPage.destroy();
+        if (bindWebPage != null) bindWebPage.destroy();
+        // 先关闭弹出窗口，避免 Activity 销毁后残留窗口
+        if (logSheet != null && logSheet.isShowing()) logSheet.dismiss();
+        if (requestsSheet != null && requestsSheet.isShowing()) requestsSheet.dismiss();
+        dismissBindProgress();
+        if (bindDoneDialog != null && bindDoneDialog.isShowing()) bindDoneDialog.dismiss();
+        // 多设备：所有活跃设备切为静默监听，后台继续处理请求
+        DetachedListener dummy = new DetachedListener();
+        if (ble != null) ble.setListener(dummy); // 扫描器
+        boolean anyOnline = false;
+        synchronized (sDevices) {
+            for (DeviceEntry e : sDevices.values()) {
+                if (e.session != null && e.session.isAuthed()) {
+                    anyOnline = true;
+                    e.session.setListener(dummy);
+                    if (e.bridge != null) e.bridge.setListener(dummy);
+                }
+            }
+        }
+        if (anyOnline) {
+            log("界面已退出，后台继续为 " + sDevices.size() + " 台设备处理快应用请求");
         } else {
-            // 无活跃会话：完整清理
-            if (bridge != null) {
-                bridge.shutdown();
-                sBridge = null;
+            // 无活跃会话：完整清理（进程退出，不触发自动重连）
+            synchronized (sDevices) {
+                for (DeviceEntry e : sDevices.values()) {
+                    if (e.bridge != null) e.bridge.shutdown();
+                    if (e.session != null) e.session.disconnect();
+                    if (e.ble != null) e.ble.close();
+                }
+                sDevices.clear();
             }
-            if (session != null) {
-                session.disconnect();
-                sSession = null;
-            }
-            if (ble != null) {
-                ble.close();
-                sBle = null;
-            }
+            sActiveMac = "";
+            if (ble != null) { ble.close(); sBle = null; }
+            sSession = null;
+            sBridge = null;
             sConnectedMac = "";
             sConnectedName = "";
             sSessionStart = 0;
@@ -1428,6 +4626,46 @@ public class MainActivity extends Activity implements
     }
 
     // ==================== 手动 MAC 连接 ====================
+
+    /**
+     * 首页长条扫描按钮下方小字「搜索不到设备？点击手动输入MAC蓝牙地址」的入口：
+     * 弹出 MAC 录入弹窗（复用 dlg_* 布局与 skinObliqueDialog 换肤），校验通过后直连。
+     */
+    private void showManualMacDialog() {
+        Dialog d = new Dialog(this, R.style.AppTheme_Dialog_MD3);
+        View v = getLayoutInflater().inflate(R.layout.dialog_manual_mac, null);
+        d.setContentView(v);
+        d.setCanceledOnTouchOutside(true);
+
+        EditText input = v.findViewById(R.id.dlg_input);
+        Button cancel = v.findViewById(R.id.dlg_cancel);
+        Button connect = v.findViewById(R.id.dlg_connect);
+        input.requestFocus();
+        cancel.setOnClickListener(x -> d.dismiss());
+        connect.setOnClickListener(x -> {
+            String mac = input.getText().toString().trim();
+            if (!mac.matches("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")) {
+                input.setError(getString(R.string.manual_mac_invalid));
+                return;
+            }
+            d.dismiss();
+            connectByMac(mac);
+        });
+
+        skinObliqueDialog(v);
+        d.show();
+
+        Window w = d.getWindow();
+        if (w != null) {
+            // 打开即弹出软键盘，省去再点一次输入框
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+            float density = getResources().getDisplayMetrics().density;
+            int maxWidth = (int) Math.min(
+                    getResources().getDisplayMetrics().widthPixels * 0.92f,
+                    400f * density);
+            w.setLayout(maxWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
 
     /** 手动输入 MAC 连接：校验格式后走现有 getRemoteDevice → promptAuthKey（GATT 直连，无需系统已配对）。 */
     private void connectByMac(String rawMac) {
@@ -1450,7 +4688,10 @@ public class MainActivity extends Activity implements
 
     // ==================== 图2 扫描附近设备 ====================
 
-    /** 面板「扫描并添加」：扫描附近所有 BLE 设备（不限品牌）并渲染到面板下半列表；12 秒自动停止。 */
+    /**
+     * 面板「扫描并添加」：底层始终扫描全部 BLE 设备，UI 层按右上角开关过滤——
+     * 关闭（默认）只显示名称含 Xiaomi / REDMI 的设备，开启则显示所有设备；12 秒自动停止。
+     */
     private void startPanelScan() {
         if (!hasPermissions()) {
             requestPermissions();
@@ -1464,20 +4705,26 @@ public class MainActivity extends Activity implements
         foundDevices.clear();
         if (panelNearbyList != null) panelNearbyList.removeAllViews();
         // 先放一条占位，扫描到设备后逐条追加
-        addEmptyRow(panelNearbyList, getString(R.string.panel_nearby_empty));
-        log("开始扫描附近设备（任意 BLE 设备）…");
+        addEmptyRow(panelNearbyList, getString(scanAllDevices
+                ? R.string.panel_nearby_empty : R.string.panel_nearby_filtered));
+        log(scanAllDevices ? "开始扫描附近设备（任意 BLE 设备）…"
+                : "开始扫描附近设备（仅显示 Xiaomi / REDMI）…");
         ble.startScanAll();
-        // 12 秒后自动停止，避免后台持续扫描耗电
-        main.postDelayed(() -> {
+        // 12 秒后自动停止，避免后台持续扫描耗电；重新扫描 / 切换开关时先移除旧任务
+        if (scanStopTask != null) main.removeCallbacks(scanStopTask);
+        scanStopTask = () -> {
             if (ble.isScanning()) {
                 ble.stopScan();
                 log("扫描结束（自动停止，可再次点击扫描）");
-                // 若仍无任何设备，给出提示
+                // 若仍无任何设备，给出提示（过滤模式下提示可开启「扫描全部设备」）
                 if (panelNearbyList != null && panelNearbyList.getChildCount() <= 1) {
                     panelNearbyList.removeAllViews();
-                    addEmptyRow(panelNearbyList, "未扫描到附近设备 —— 请确保手表处于可被发现状态");
+                    addEmptyRow(panelNearbyList, scanAllDevices
+                            ? "未扫描到附近设备 —— 请确保手表处于可被发现状态"
+                            : getString(R.string.panel_nearby_filtered_empty));
                 }
             }
-        }, 12000);
+        };
+        main.postDelayed(scanStopTask, 12000);
     }
 }

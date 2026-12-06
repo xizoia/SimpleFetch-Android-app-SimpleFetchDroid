@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Wear OS MD3 容器卡片：深灰紫底 + 超大圆角（32dp），贴近手表原生卡片观感 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/md3_wear_card" />
+    <corners android:radius="32dp" />
+</shape>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Design 3 Filled 按钮：primary 实底 + 高圆角（20dp） + 涟漪 -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#33000000">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/md3_primary" />
+            <corners android:radius="20dp" />
+        </shape>
+    </item>
+</ripple>

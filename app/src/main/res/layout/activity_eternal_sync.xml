@@ -1,0 +1,612 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Eternal 天气同步器页：手机直连手表上的 Eternal 快应用（interconnect 协议）。
+     根布局用 FrameLayout：全屏查看层（eternal_fullscreen）作为兄弟节点覆盖整个页面（含顶栏）。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/eternal_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
+    android:background="@color/md_surface">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <!-- 顶栏 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp">
+
+            <Button
+                android:id="@+id/eternal_back"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="0dp"
+                android:text="@string/back"
+                style="@style/Widget.SFD.Button.Outlined" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="12dp"
+                android:text="@string/eternal_title"
+                android:textSize="19sp"
+                android:textStyle="bold"
+                android:textColor="@color/md_on_surface" />
+        </LinearLayout>
+
+        <!-- 顶部任务状态条：显示进行中的任务/进度/结果，替代一闪而过的系统 Toast（默认隐藏） -->
+        <TextView
+            android:id="@+id/eternal_task_banner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
+            android:layout_marginBottom="4dp"
+            android:background="@drawable/oblique_accent_bar"
+            android:gravity="center_vertical"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:paddingTop="10dp"
+            android:paddingBottom="10dp"
+            android:textColor="@android:color/white"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:padding="16dp"
+            android:clipToPadding="false">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <!-- 连接状态卡片（点击切换目标设备） -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:tag="card">
+
+                    <TextView
+                        android:id="@+id/eternal_state"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:padding="12dp"
+                        android:background="@drawable/md3_field"
+                        android:textColor="@color/md_on_surface_variant"
+                        android:textSize="13sp"
+                        android:textStyle="bold"
+                        android:text="@string/eternal_state_idle" />
+
+                    <Button
+                        android:id="@+id/btn_eternal_connect"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:layout_marginTop="12dp"
+                        android:text="@string/eternal_connect"
+                        style="@style/Widget.SFD.Button.Filled" />
+                </LinearLayout>
+
+                <!-- 同步天气（置于连接卡片下方）：选项框选城市 → 开始同步 -->
+                <LinearLayout
+                    android:id="@+id/eternal_sync_card"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:tag="card">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/eternal_sync_weather"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/md_on_surface" />
+
+                    <!-- 城市选项框：点击弹出城市复选列表 -->
+                    <TextView
+                        android:id="@+id/eternal_sync_city_pick"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:padding="12dp"
+                        android:background="@drawable/md3_field"
+                        android:textColor="@color/md_on_surface"
+                        android:textSize="13sp"
+                        android:text="@string/eternal_sync_pick_city"
+                        android:clickable="true"
+                        android:focusable="true" />
+
+                    <!-- 同步天数选项框：点击弹出单选，默认 7 天 -->
+                    <TextView
+                        android:id="@+id/eternal_sync_days_pick"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:padding="12dp"
+                        android:background="@drawable/md3_field"
+                        android:textColor="@color/md_on_surface"
+                        android:textSize="13sp"
+                        android:text="@string/eternal_sync_days_pick"
+                        android:clickable="true"
+                        android:focusable="true" />
+
+                    <Button
+                        android:id="@+id/btn_eternal_sync_start"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:layout_marginTop="12dp"
+                        android:text="@string/eternal_sync_start"
+                        style="@style/Widget.SFD.Button.Filled" />
+                </LinearLayout>
+
+                <!-- 天气同步器设置：记住上次同步设置 / 天气应用打开自动同步 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:tag="card">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/eternal_settings_sync_title"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/md_on_surface" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/eternal_remember_sync"
+                                android:textSize="14sp"
+                                android:textColor="@color/md_on_surface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/eternal_remember_sync_desc"
+                                android:textSize="11sp"
+                                android:textColor="@color/md_on_surface_variant" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/eternal_remember_sync_switch"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/eternal_auto_sync_app_open"
+                                android:textSize="14sp"
+                                android:textColor="@color/md_on_surface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/eternal_auto_sync_app_open_desc"
+                                android:textSize="11sp"
+                                android:textColor="@color/md_on_surface_variant" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/eternal_auto_sync_app_open_switch"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- 设备概览 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:tag="card">
+
+                    <LinearLayout
+                        android:id="@+id/eternal_overview_header"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:paddingTop="4dp"
+                        android:paddingBottom="4dp">
+
+                        <TextView
+                            android:id="@+id/eternal_overview_arrow"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:text="▸"
+                            android:textSize="14sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/md_primary" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/eternal_overview_title"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/md_on_surface" />
+
+                        <Button
+                            android:id="@+id/btn_eternal_overview"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minWidth="0dp"
+                            android:minHeight="0dp"
+                            android:paddingStart="14dp"
+                            android:paddingTop="6dp"
+                            android:paddingEnd="14dp"
+                            android:paddingBottom="6dp"
+                            android:textSize="12sp"
+                            android:text="@string/eternal_refresh"
+                            style="@style/Widget.SFD.Button.Outlined" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/eternal_overview"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:fontFamily="monospace"
+                        android:textSize="12sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="@color/md_on_surface_variant"
+                        android:text="@string/eternal_empty"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <!-- 城市管理 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:tag="card">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/eternal_city_title"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/md_on_surface" />
+
+                        <Button
+                            android:id="@+id/btn_eternal_city_add"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minWidth="0dp"
+                            android:minHeight="0dp"
+                            android:paddingStart="12dp"
+                            android:paddingTop="6dp"
+                            android:paddingEnd="12dp"
+                            android:paddingBottom="6dp"
+                            android:textSize="12sp"
+                            android:text="@string/eternal_add_city"
+                            style="@style/Widget.SFD.Button.Outlined" />
+
+                        <Button
+                            android:id="@+id/btn_eternal_city"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minWidth="0dp"
+                            android:minHeight="0dp"
+                            android:layout_marginStart="6dp"
+                            android:paddingStart="14dp"
+                            android:paddingTop="6dp"
+                            android:paddingEnd="14dp"
+                            android:paddingBottom="6dp"
+                            android:textSize="12sp"
+                            android:text="@string/eternal_refresh"
+                            style="@style/Widget.SFD.Button.Outlined" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/eternal_cities"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="vertical" />
+                </LinearLayout>
+
+                <!-- 背景图管理 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:tag="card">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/eternal_bg_title"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/md_on_surface" />
+
+                        <Button
+                            android:id="@+id/btn_eternal_bg_batch"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minWidth="0dp"
+                            android:minHeight="0dp"
+                            android:paddingStart="14dp"
+                            android:paddingTop="6dp"
+                            android:paddingEnd="14dp"
+                            android:paddingBottom="6dp"
+                            android:textSize="12sp"
+                            android:text="@string/eternal_bg_batch"
+                            style="@style/Widget.SFD.Button.Outlined" />
+
+                        <Button
+                            android:id="@+id/btn_eternal_bg"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minWidth="0dp"
+                            android:minHeight="0dp"
+                            android:layout_marginStart="6dp"
+                            android:paddingStart="14dp"
+                            android:paddingTop="6dp"
+                            android:paddingEnd="14dp"
+                            android:paddingBottom="6dp"
+                            android:textSize="12sp"
+                            android:text="@string/eternal_refresh"
+                            style="@style/Widget.SFD.Button.Outlined" />
+                    </LinearLayout>
+
+                    <!-- 继续上次中断的任务（有失败任务时显示） -->
+                    <Button
+                        android:id="@+id/btn_eternal_bg_resume"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/eternal_bg_continue_task"
+                        android:visibility="gone"
+                        style="@style/Widget.SFD.Button.Filled" />
+
+                    <TextView
+                        android:id="@+id/eternal_bg"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:fontFamily="monospace"
+                        android:textSize="12sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="@color/md_on_surface_variant"
+                        android:text="@string/eternal_empty" />
+
+                    <cn.b4qaq.simplefetchdroid.ui.FlowLayout
+                        android:id="@+id/eternal_bg_actions"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp" />
+                </LinearLayout>
+
+            </LinearLayout>
+        </ScrollView>
+    </LinearLayout>
+
+    <!-- ============ 全屏查看层：天气/预警/背景详情（覆盖整个页面，可返回） ============ -->
+    <LinearLayout
+        android:id="@+id/eternal_fullscreen"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:background="@color/md_surface"
+        android:visibility="gone"
+        android:fitsSystemWindows="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp">
+
+            <ImageButton
+                android:id="@+id/eternal_fs_back"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/btn_icon_ripple"
+                android:src="@drawable/ic_arrow_back"
+                android:tint="@android:color/white"
+                android:contentDescription="@string/back" />
+
+            <TextView
+                android:id="@+id/eternal_fs_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="12dp"
+                android:textSize="19sp"
+                android:textStyle="bold"
+                android:textColor="@color/md_on_surface" />
+        </LinearLayout>
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:padding="16dp">
+
+            <LinearLayout
+                android:id="@+id/eternal_fs_body"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </ScrollView>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="12dp"
+            android:gravity="center"
+            android:textSize="12sp"
+            android:textColor="@color/md_on_surface_variant"
+            android:text="@string/eternal_fs_view_hint" />
+    </LinearLayout>
+
+    <!-- ============ 添加城市全屏搜索层：顶部搜索框 + 下方结果列表 ============ -->
+    <LinearLayout
+        android:id="@+id/eternal_city_search_screen"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:background="@color/md_surface"
+        android:visibility="gone"
+        android:fitsSystemWindows="true">
+
+        <!-- 顶栏：返回 + 标题 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp">
+
+            <ImageButton
+                android:id="@+id/eternal_city_search_back"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/btn_icon_ripple"
+                android:src="@drawable/ic_arrow_back"
+                android:tint="@android:color/white"
+                android:contentDescription="@string/back" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="12dp"
+                android:text="@string/eternal_add_city"
+                android:textSize="19sp"
+                android:textStyle="bold"
+                android:textColor="@color/md_on_surface" />
+        </LinearLayout>
+
+        <!-- 搜索行：输入框 + 搜索按钮 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="8dp">
+
+            <EditText
+                android:id="@+id/eternal_city_search_input"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:singleLine="true"
+                android:inputType="text"
+                android:imeOptions="actionSearch"
+                android:hint="@string/eternal_city_hint"
+                android:background="@drawable/md3_field"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:textColor="@color/md_on_surface"
+                android:textColorHint="@color/md_on_surface_variant"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/eternal_city_search_go"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:minWidth="0dp"
+                android:text="@string/eternal_search_city"
+                style="@style/Widget.SFD.Button.Filled" />
+        </LinearLayout>
+
+        <!-- 搜索结果列表 -->
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="16dp"
+            android:clipToPadding="false">
+
+            <LinearLayout
+                android:id="@+id/eternal_city_search_results"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </ScrollView>
+    </LinearLayout>
+</FrameLayout>

@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Design 3 风格 AuthKey 录入弹窗（手机端 HyperOS 蓝配色，遵循 MD3 视觉语言） -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/md3_dialog_surface"
+    android:elevation="6dp"
+    android:paddingStart="24dp"
+    android:paddingEnd="24dp"
+    android:paddingTop="24dp"
+    android:paddingBottom="20dp">
+
+    <!-- 标题（MD3 headlineSmall） -->
+    <TextView
+        android:id="@+id/dlg_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textColor="@color/md_on_surface"
+        android:textSize="24sp"
+        android:textStyle="bold"
+        android:letterSpacing="0.0"
+        android:fontFamily="sans-serif-medium"
+        android:ellipsize="end"
+        android:singleLine="true"
+        android:text="AuthKey" />
+
+    <!-- 说明文字（MD3 bodyMedium） -->
+    <TextView
+        android:id="@+id/dlg_support"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textColor="@color/md_on_surface_variant"
+        android:textSize="14sp"
+        android:lineSpacingExtra="2dp"
+        android:text="@string/authkey_input_support" />
+
+    <!-- AuthKey 输入框（MD3 filled 文本字段） -->
+    <EditText
+        android:id="@+id/dlg_input"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
+        android:background="@drawable/md3_field"
+        android:hint="@string/authkey_input_hint"
+        android:textColor="@color/md_on_surface"
+        android:textColorHint="@color/md_on_surface_variant"
+        android:textSize="16sp"
+        android:typeface="monospace"
+        android:inputType="textNoSuggestions|textVisiblePassword"
+        android:singleLine="true"
+        android:maxLength="64"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="14dp"
+        android:paddingBottom="14dp"
+        android:autofillHints="no" />
+
+    <!-- 辅助提示（MD3 bodySmall） -->
+    <TextView
+        android:id="@+id/dlg_helper"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textColor="@color/md_on_surface_variant"
+        android:textSize="12sp"
+        android:text="@string/authkey_input_helper" />
+
+    <!-- 按钮区：全部改为全宽长条（竖排） -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
+        android:orientation="vertical">
+
+        <!-- 获取 AuthKey（长条选项：描边按钮，跳转教程） -->
+        <Button
+            android:id="@+id/dlg_get"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:background="@drawable/btn_outlined"
+            android:textColor="@color/md_primary"
+            android:textSize="15sp"
+            android:textAllCaps="false"
+            android:text="@string/authkey_tutorial_option" />
+
+        <!-- 连接（长条：Filled 蓝实底，主操作） -->
+        <Button
+            android:id="@+id/dlg_connect"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/btn_filled"
+            android:textColor="@color/md_on_primary"
+            android:textSize="15sp"
+            android:textAllCaps="false"
+            android:text="@string/authkey_connect" />
+
+        <!-- 取消（长条：文本按钮，次级） -->
+        <Button
+            android:id="@+id/dlg_cancel"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:layout_marginTop="4dp"
+            android:background="?android:attr/selectableItemBackground"
+            android:textColor="@color/md_on_surface_variant"
+            android:textSize="15sp"
+            android:textAllCaps="false"
+            android:text="@string/cancel" />
+    </LinearLayout>
+</LinearLayout>

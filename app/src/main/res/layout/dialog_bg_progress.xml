@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Eternal 背景图上传进度弹窗：水平进度条 + 百分比 + 块计数。
+     上传失败时切换为错误态：显示错误文案 + 重试/记住任务/关闭 三个按钮。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/md3_dialog_surface"
+    android:elevation="6dp"
+    android:paddingStart="24dp"
+    android:paddingEnd="24dp"
+    android:paddingTop="22dp"
+    android:paddingBottom="20dp">
+
+    <TextView
+        android:id="@+id/bg_progress_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/eternal_bg_progress_title"
+        android:textColor="@color/md_on_surface"
+        android:textSize="18sp"
+        android:textStyle="bold" />
+
+    <!-- 百分比（大字，固定蓝） -->
+    <TextView
+        android:id="@+id/bg_progress_pct"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:gravity="center"
+        android:text="0%"
+        android:textColor="@color/md_primary"
+        android:textSize="36sp"
+        android:textStyle="bold" />
+
+    <!-- 确定性水平进度条（0-100） -->
+    <ProgressBar
+        android:id="@+id/bg_progress_bar"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="10dp"
+        android:layout_marginTop="10dp"
+        android:max="100"
+        android:progress="0" />
+
+    <!-- 块计数 -->
+    <TextView
+        android:id="@+id/bg_progress_blocks"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:gravity="center"
+        android:textColor="@color/md_on_surface_variant"
+        android:textSize="13sp" />
+
+    <!-- 当前正在传输的背景（批量时显示） -->
+    <TextView
+        android:id="@+id/bg_progress_target"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:gravity="center"
+        android:textColor="@color/md_primary"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <!-- 取消传输按钮（正常传输态显示；失败态隐藏） -->
+    <Button
+        android:id="@+id/bg_progress_cancel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:text="@string/eternal_bg_cancel"
+        android:visibility="visible"
+        style="@style/Widget.SFD.Button.Outlined" />
+
+    <!-- ===== 失败态：错误文案 + 操作按钮（默认隐藏） ===== -->
+    <TextView
+        android:id="@+id/bg_progress_error"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:gravity="center"
+        android:textColor="#FFE57373"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <Button
+        android:id="@+id/bg_progress_retry"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:text="@string/eternal_bg_fail_retry"
+        android:visibility="gone"
+        style="@style/Widget.SFD.Button.Filled" />
+
+    <Button
+        android:id="@+id/bg_progress_remember"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/eternal_bg_fail_remember"
+        android:visibility="gone"
+        style="@style/Widget.SFD.Button.Outlined" />
+
+    <Button
+        android:id="@+id/bg_progress_close"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/eternal_bg_fail_close"
+        android:visibility="gone"
+        style="@style/Widget.SFD.Button.Outlined" />
+</LinearLayout>

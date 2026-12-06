@@ -65,6 +65,19 @@ public class BleClient {
     public static class DeviceInfo {
         public String name = "";   // 设备广播名（来自 BluetoothDevice，无需 GATT）
         public int battery = -1;   // 电量百分比，-1 表示设备未提供/未读取
+        public boolean isWearOs = false; // 是否 Wear OS 设备（按广播名启发式判定）
+    }
+
+    /** Wear OS 设备名启发式判定（小米手环 / 手表走自有系统，不会命中）。 */
+    public static boolean isWearOsName(String name) {
+        if (name == null || name.isEmpty()) return false;
+        String n = name.toLowerCase(Locale.US);
+        String[] tokens = {"wear os", "wearos", "ticwatch", "galaxy watch",
+                "pixel watch", "fossil", "skagen", "mobvoi", "oppo watch", "oneplus watch"};
+        for (String t : tokens) {
+            if (n.contains(t)) return true;
+        }
+        return false;
     }
 
     /** 设备信息读取结果回调（独立于主 Listener，避免触碰 DeviceSession 转发链）。 */
@@ -91,7 +104,10 @@ public class BleClient {
     /** 扫描上报模式：false=仅小米可穿戴（软件过滤），true=附近所有 BLE 设备。 */
     private boolean reportAll = false;
     private BluetoothGattCharacteristic pendingWriteChar;
-    private final ArrayDeque<byte[]> writeQueue = new ArrayDeque<>();
+    /** 控制帧队列（安装握手/分片，需可靠）：走 WRITE_TYPE_DEFAULT，且在队首插队优先发送。 */
+    private final ArrayDeque<byte[]> ctrlQueue = new ArrayDeque<>();
+    /** 数据帧队列（手表联网流量/ACK，追求吞吐）：优先 WRITE_TYPE_NO_RESPONSE 背靠背批量发送。 */
+    private final ArrayDeque<byte[]> dataQueue = new ArrayDeque<>();
     private boolean writing;
     private final ByteArrayOutputStream rxBuf = new ByteArrayOutputStream();
 
@@ -299,14 +315,9 @@ public class BleClient {
 
     /** 单次连接超时：设备不可达 / 停止广播时 connectGatt 可能长时间不回调。 */
     private static final long CONNECT_TIMEOUT_MS = 20000;
-    /** 自动重连次数（首次失败后额外尝试的次数）。 */
-    private static final int MAX_CONNECT_RETRY = 2;
-    /** 重连间隔。 */
-    private static final long RETRY_DELAY_MS = 1500;
 
     private Runnable connectTimeoutRunnable;
     private BluetoothDevice pendingDevice;
-    private int connectRetry = 0;
 
     private void cancelConnectTimeout() {
         if (connectTimeoutRunnable != null) {
@@ -315,13 +326,12 @@ public class BleClient {
         }
     }
 
-    /** 用户发起连接（重试计数清零）。 */
+    /** 用户发起连接。断线后的自动重连由上层（设置页「自动重连设备」开关）统一负责，此处不再内部重试。 */
     public void connect(BluetoothDevice device) {
         stopScan();
         cancelConnectTimeout();
         pendingDevice = device;
-        connectRetry = 0;
-        Log.i(TAG, "连接 " + device.getAddress() + "（最多尝试 " + (MAX_CONNECT_RETRY + 1) + " 次）");
+        Log.i(TAG, "连接 " + device.getAddress());
         connectInternal(device);
     }
 
@@ -336,42 +346,11 @@ public class BleClient {
             }
             gatt = null;
             cancelConnectTimeout();
-            handleConnectFailure("连接超时（" + CONNECT_TIMEOUT_MS / 1000 + " 秒无响应）——设备可能不在范围内、已停止广播或被其他 App 占用");
+            listener.onError("connect", "连接超时（" + CONNECT_TIMEOUT_MS / 1000
+                    + " 秒无响应）——设备可能不在范围内、已停止广播或被其他 App 占用");
+            listener.onDisconnected();
         };
         ioHandler.postDelayed(connectTimeoutRunnable, CONNECT_TIMEOUT_MS);
-    }
-
-    /**
-     * 连接失败统一处理：先复位上层会话（Session/bridge），可重试场景自动重连
-     * （关闭旧 GATT 后重新 connectGatt，避免 133 错误导致的蓝牙栈连接堆积），
-     * 超过次数则上报并停止。
-     */
-    private void handleConnectFailure(String reason) {
-        listener.onDisconnected(); // 复位上层状态（Session 状态机 / SF 桥 / UI）
-        if (connectRetry < MAX_CONNECT_RETRY && pendingDevice != null) {
-            connectRetry++;
-            final int attempt = connectRetry;
-            final BluetoothDevice dev = pendingDevice;
-            Log.w(TAG, reason + " → 自动重连 第 " + attempt + "/" + MAX_CONNECT_RETRY + " 次");
-            listener.onError("reconnect", reason + "，自动重连中（第 " + attempt + "/" + MAX_CONNECT_RETRY + " 次）");
-            ioHandler.postDelayed(() -> {
-                // 用户手动断开（disconnect/close 会清 pendingDevice）则放弃重试
-                if (pendingDevice == dev && dev != null) {
-                    connectInternal(dev);
-                }
-            }, RETRY_DELAY_MS);
-        } else {
-            listener.onError("connect", reason + "（已重试 " + connectRetry + " 次仍失败）");
-            pendingDevice = null;
-        }
-    }
-
-    /** GATT 断开状态码是否值得自动重连。 */
-    private static boolean isRetryableGattStatus(int s) {
-        return s == 8   // HCI 链路超时（距离/干扰）
-                || s == 34  // 链路管理超时
-                || s == 133 // Android 蓝牙栈错误（连接堆积，close 后重试通常可恢复）
-                || s == 257; // GATT 内部错误
     }
 
     /** 将 GATT 断开状态码翻译为可定位原因的中文提示。 */
@@ -441,7 +420,8 @@ public class BleClient {
                 lastWrittenPiece = null;
                 charRx = null;
                 charTx = null;
-                writeQueue.clear();
+                ctrlQueue.clear();
+                dataQueue.clear();
                 writing = false;
                 rxBuf.reset();
                 gatt = null;
@@ -452,12 +432,7 @@ public class BleClient {
 
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     Log.w(TAG, "连接断开 status=" + status);
-                    if (isRetryableGattStatus(status)) {
-                        // 瞬时性错误（133/8/34/257）：自动重连，onDisconnected 复位在 handleConnectFailure 内统一处理
-                        handleConnectFailure(describeGattStatus(status));
-                        return;
-                    }
-                    // 设备主动断开（19）：多为被抢占/被拒绝，不自动重试，报明原因
+                    // 仅上报原因，断线后的自动重连交由上层（设置页「自动重连设备」开关）统一处理
                     listener.onError("disconnect", describeGattStatus(status));
                 }
                 pendingDevice = null;
@@ -497,16 +472,20 @@ public class BleClient {
                 listener.onError("notify", "开启通知失败");
                 return;
             }
-            // 按特征属性自动适配 writeType：用 DEFAULT 写一个只支持 NO_RESPONSE 的特征会被设备拒绝
+            // 按特征属性适配写类型：
+            // 控制帧（安装握手/分片）必须可靠 → 固定 DEFAULT（带对端确认），避免关键帧丢失。
+            // 数据帧（手表联网流量/ACK）追求吞吐 → 优先 NO_RESPONSE：去掉「每写一次等一次对端 ACK」的
+            // round-trip，BLE 控制器可自行背靠背发送，吞吐提升数倍；V2Frame 层仍有双向 ACK 做流控与重传，
+            // 不会破坏正确性。仅当特征确实支持 NO_RESPONSE 才启用，否则回退 DEFAULT。
             int props = charTx.getProperties();
-            if ((props & BluetoothGattCharacteristic.PROPERTY_WRITE) != 0) {
-                charTxWriteType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT;
-            } else if ((props & BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0) {
-                charTxWriteType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE;
+            charTxWriteTypeControl = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT;
+            if ((props & BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0) {
+                charTxWriteTypeData = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE;
             } else {
-                charTxWriteType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT; // 兜底
+                charTxWriteTypeData = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT;
             }
-            Log.i(TAG, "TX 特征属性=0x" + Integer.toHexString(props) + " → writeType=" + charTxWriteType);
+            Log.i(TAG, "TX 特征属性=0x" + Integer.toHexString(props)
+                    + " → 控制帧 writeType=DEFAULT，数据帧 writeType=" + charTxWriteTypeData);
             BluetoothGattDescriptor ccc = charRx.getDescriptor(CCC);
             if (ccc != null) {
                 if (Build.VERSION.SDK_INT >= 33) {
@@ -570,7 +549,8 @@ public class BleClient {
                     if (writeRetryCount < 1 && lastWrittenPiece != null) {
                         writeRetryCount++;
                         Log.w(TAG, "特征写入失败 status=" + status + "，自动重写一次");
-                        writeQueue.addFirst(lastWrittenPiece);
+                        if (lastWrittenControl) ctrlQueue.addFirst(lastWrittenPiece);
+                        else dataQueue.addFirst(lastWrittenPiece);
                     } else {
                         listener.onError("write", "特征写入失败: " + status);
                     }
@@ -673,14 +653,53 @@ public class BleClient {
 
     // ==================== 发送 ====================
 
-    /** 直接发送一帧（自动按 MTU 分块，走写入队列）。 */
+    /** 直接发送一帧（自动按 MTU 分块，走数据队列，优先 NO_RESPONSE 高吞吐）。 */
     public void sendFrame(byte[] frame) {
-        int chunkSize = Math.max(20, lastMtu - 3);
         ioHandler.post(() -> {
+            int chunkSize = effectiveMaxWriteLen();
             for (int off = 0; off < frame.length; off += chunkSize) {
                 int n = Math.min(chunkSize, frame.length - off);
                 byte[] piece = Arrays.copyOfRange(frame, off, off + n);
-                writeQueue.add(piece);
+                dataQueue.add(piece);
+            }
+            pumpQueue();
+        });
+    }
+
+    /**
+     * 紧急发送：把整帧各分块逆序 addFirst 到控制队列头部，整体插到普通数据积压之前。
+     * 用于安装等控制包——走可靠的 DEFAULT 写类型并在队首插队，确保关键帧不被数据流量淹没/饿死。
+     */
+    public void sendFrameUrgent(byte[] frame) {
+        ioHandler.post(() -> {
+            int chunkSize = effectiveMaxWriteLen();
+            int len = frame.length;
+            int k = (len + chunkSize - 1) / chunkSize; // 分块数
+            for (int i = k - 1; i >= 0; i--) {
+                int start = i * chunkSize;
+                int n = Math.min(chunkSize, len - start);
+                ctrlQueue.addFirst(Arrays.copyOfRange(frame, start, start + n));
+            }
+            pumpQueue();
+        });
+    }
+
+    /**
+     * Mass 大文件专用：整帧按 MTU 切块后「顺序」追加到控制队列尾部（严格 FIFO）。
+     *
+     * <p>v1.5.144：**不能**用 {@link #sendFrameUrgent}——它对每帧逆序 addFirst 到队首，
+     * 本意是单个控制帧插队；但 Mass 连续发送 N 帧时，后一帧会插到前面所有帧之前，
+     * 实际发送顺序变成「帧1首块 → 帧N…帧2 → 帧1剩余块」，设备按 resume_block 重组时
+     * 帧序错乱、V2Frame 拼接 CRC 失败，表现为「分片全部发出但设备没收到、不安装」。
+     * 这里改为正序 addLast，保证帧内有序且帧间严格按提交顺序发送。
+     */
+    public void sendMassFrame(byte[] frame) {
+        ioHandler.post(() -> {
+            int chunkSize = effectiveMaxWriteLen();
+            int len = frame.length;
+            for (int off = 0; off < len; off += chunkSize) {
+                int n = Math.min(chunkSize, len - off);
+                ctrlQueue.addLast(Arrays.copyOfRange(frame, off, off + n));
             }
             pumpQueue();
         });
@@ -706,6 +725,7 @@ public class BleClient {
         reading = true;
         pendingInfo = new DeviceInfo();
         pendingInfo.name = gatt.getDevice().getName() != null ? gatt.getDevice().getName() : "";
+        pendingInfo.isWearOs = isWearOsName(pendingInfo.name);
         infoStage = 0;
         readInfoStage();
     }
@@ -758,31 +778,129 @@ public class BleClient {
 
     private volatile boolean mtuExchanged;
     private Runnable mtuFallbackRunnable;
-    /** TX 特征写入类型（按特征属性自动适配）。 */
-    private int charTxWriteType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT;
+    /** 控制帧写入类型：固定 DEFAULT（带对端确认），用于安装握手/分片等关键帧，确保不丢。 */
+    private int charTxWriteTypeControl = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT;
+    /** 数据帧写入类型：优先 NO_RESPONSE（高吞吐），特征不支持时回退 DEFAULT。 */
+    private int charTxWriteTypeData = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT;
     /** 最近一次写入的分块（写入失败自动重写用）。 */
     private byte[] lastWrittenPiece;
+    /** 最近一次写入分块所属队列（true=控制帧，false=数据帧），用于失败重写时放回正确队列。 */
+    private boolean lastWrittenControl;
     private int writeRetryCount = 0;
 
     public void setMtu(int mtu) {
         lastMtu = mtu;
     }
 
+    /** 最近协商成功的 ATT MTU（用于网络代理按帧大小分片，避免手表无法重组大帧）。 */
+    public int getMtu() {
+        return lastMtu;
+    }
+
+    /** BLE 写出队列（待发分片）当前深度，供网络代理做背压限速，避免队列无限堆积。 */
+    public int outboundDepth() {
+        return ctrlQueue.size() + dataQueue.size();
+    }
+
+    /**
+     * 运行时反射获取 gatt.getMaxCharacteristicValueLength()（API 31+）。该值正是
+     * writeCharacteristic 在校验「value should not be longer than max length」时比较的
+     * 真实上限——部分机型/ROM 通过 onMtuChanged 报告的协商 MTU 会大于它，从而触发崩溃。
+     * 用反射是因为本编译桩（android-35.jar）未暴露该 public 方法，但真机框架中有。
+     * 拿不到时返回 -1。
+     */
+    private static java.lang.reflect.Method sMaxValLenMethod;
+    private int runtimeMaxValueLen() {
+        if (Build.VERSION.SDK_INT < 31 || gatt == null) return -1;
+        if (sMaxValLenMethod == null) {
+            try {
+                sMaxValLenMethod = gatt.getClass().getMethod("getMaxCharacteristicValueLength");
+            } catch (Throwable t) {
+                return -1;
+            }
+        }
+        try {
+            Object r = sMaxValLenMethod.invoke(gatt);
+            if (r instanceof Integer) {
+                int v = (Integer) r;
+                return v > 0 ? v : -1;
+            }
+        } catch (Throwable ignored) {
+        }
+        return -1;
+    }
+
+    /**
+     * 当前一次特征写入允许的最大属性值长度：以「已协商 MTU」派生值（lastMtu-3）为基准，
+     * 并受 gatt.getMaxCharacteristicValueLength() 硬上限（Android 17 校验所用真实上限）约束。
+     * 取两者较小值可保证单次写入永远不触发 IllegalArgumentException
+     * （Android 17 / API 37 起对超长写入直接抛异常而非静默失败，会导致进程崩溃）。
+     * 运行时拿不到真实上限时（API<31 或方法不可用），保守封顶到 244（对应 ATT_MTU 247），
+     * 避免个别 ROM 报告的 MTU 大于 writeCharacteristic 实际接受值。
+     */
+    private int effectiveMaxWriteLen() {
+        int byMtu = Math.max(20, lastMtu - 3);
+        int runtime = runtimeMaxValueLen();
+        if (runtime > 0) return Math.min(byMtu, runtime);
+        return Math.min(byMtu, 244);
+    }
+
+    /** 把一块过长的数据按 maxLen 重新拆分后插回对应队列队首（首块仍保持在最前）。 */
+    private void reEnqueueSplits(byte[] piece, int maxLen, boolean control) {
+        int len = piece.length;
+        int k = (len + maxLen - 1) / maxLen;
+        for (int i = k - 1; i >= 0; i--) {
+            int start = i * maxLen;
+            int n = Math.min(maxLen, len - start);
+            byte[] p = Arrays.copyOfRange(piece, start, start + n);
+            if (control) ctrlQueue.addFirst(p);
+            else dataQueue.addFirst(p);
+        }
+    }
+
     private void pumpQueue() {
         if (writing || reading || gatt == null || charTx == null) return;
-        byte[] next = writeQueue.poll();
-        if (next == null) return;
+        // 控制帧优先（关键帧插队）：可靠 DEFAULT，确保不被数据流量淹没
+        boolean control;
+        byte[] next;
+        int type;
+        if (!ctrlQueue.isEmpty()) {
+            next = ctrlQueue.poll();
+            type = charTxWriteTypeControl;
+            control = true;
+        } else {
+            next = dataQueue.poll();
+            if (next == null) return;
+            type = charTxWriteTypeData;
+            control = false;
+        }
+        // 安全网：若队列中残留早于 MTU 协商、按旧（更大）MTU 切块的数据，按当前真实上限再拆分，
+        // 避免单次写入超过对端/本地 ATT_MTU 而抛 IllegalArgumentException（Android 17 会直接崩溃）。
+        int maxLen = effectiveMaxWriteLen();
+        if (next.length > maxLen) {
+            reEnqueueSplits(next, maxLen, control);
+            pumpQueue(); // 立即处理拆分后的首块
+            return;
+        }
         writing = true;
         lastWrittenPiece = next;
+        lastWrittenControl = control;
 
         boolean ok;
-        if (Build.VERSION.SDK_INT >= 33) {
-            // BluetoothStatusCodes.SUCCESS == 0 表示成功发起写入
-            ok = gatt.writeCharacteristic(charTx, next, charTxWriteType) == 0;
-        } else {
-            charTx.setValue(next);
-            charTx.setWriteType(charTxWriteType);
-            ok = gatt.writeCharacteristic(charTx);
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                // BluetoothStatusCodes.SUCCESS == 0 表示成功发起写入
+                ok = gatt.writeCharacteristic(charTx, next, type) == 0;
+            } else {
+                charTx.setValue(next);
+                charTx.setWriteType(type);
+                ok = gatt.writeCharacteristic(charTx);
+            }
+        } catch (Throwable t) {
+            // Android 17+ 对超长写入直接抛异常；捕获并当作写入失败处理，绝不向上崩溃进程。
+            Log.w(TAG, "writeCharacteristic 异常: " + t
+                    + "（长度 " + next.length + " / 上限 " + maxLen + "）");
+            ok = false;
         }
         if (!ok) {
             writing = false;

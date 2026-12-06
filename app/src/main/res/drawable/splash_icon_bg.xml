@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 开屏遮罩图标底板：蓝色对角渐变，圆角方块（与 ic_launcher_bg 同一蓝色系） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:type="linear"
+        android:angle="315"
+        android:startColor="#FF1F70B0"
+        android:centerColor="#FF4C8CC0"
+        android:endColor="#FF7AAAD2" />
+    <corners android:radius="28dp" />
+</shape>

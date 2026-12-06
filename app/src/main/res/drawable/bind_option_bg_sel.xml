@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 快速绑定 · 激活类型选项（选中）：淡蓝底 + 蓝色描边 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/md_primary_container" />
+    <stroke android:width="1.5dp" android:color="@color/md_primary" />
+    <corners android:radius="14dp" />
+</shape>

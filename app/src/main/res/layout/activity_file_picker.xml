@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 内置文件选择器：直接定位到 /Download/wearablelog，列出目录供选择日志 / 数据库文件 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/md_surface"
+    android:fitsSystemWindows="true">
+
+    <!-- 顶部应用栏：关闭 + 标题 + 上一级 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="?android:attr/actionBarSize"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@color/md_surface"
+        android:elevation="2dp"
+        android:paddingStart="4dp"
+        android:paddingEnd="8dp">
+
+        <ImageButton
+            android:id="@+id/fp_close"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:src="@android:drawable/ic_menu_close_clear_cancel"
+            android:contentDescription="关闭"
+            android:tint="@color/md_on_surface" />
+
+        <TextView
+            android:id="@+id/fp_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:textColor="@color/md_on_surface"
+            android:textSize="18sp"
+            android:textStyle="bold"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:text="@string/picker_title" />
+
+        <Button
+            android:id="@+id/fp_up"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:background="?android:attr/selectableItemBackground"
+            android:textColor="@color/md_primary"
+            android:textSize="14sp"
+            android:textAllCaps="false"
+            android:text="@string/picker_up" />
+    </LinearLayout>
+
+    <!-- 当前目录路径 -->
+    <TextView
+        android:id="@+id/fp_path"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        android:textColor="@color/md_on_surface_variant"
+        android:textSize="12sp"
+        android:singleLine="true"
+        android:ellipsize="middle" />
+
+    <!-- 文件列表 -->
+    <ListView
+        android:id="@+id/fp_list"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:divider="@color/md_surface_container_high"
+        android:dividerHeight="1px"
+        android:scrollbarStyle="outsideOverlay"
+        android:fastScrollEnabled="false" />
+
+    <!-- 空提示（默认隐藏） -->
+    <TextView
+        android:id="@+id/fp_empty"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:padding="24dp"
+        android:textColor="@color/md_on_surface_variant"
+        android:textSize="14sp"
+        android:text="@string/picker_empty"
+        android:visibility="gone" />
+
+    <!-- 底部：系统选择器兜底 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="@color/md_surface"
+        android:elevation="4dp"
+        android:fitsSystemWindows="true"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="12dp">
+
+        <Button
+            android:id="@+id/fp_system"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="@drawable/btn_outlined"
+            android:textColor="@color/md_primary"
+            android:textSize="15sp"
+            android:textAllCaps="false"
+            android:text="@string/picker_system" />
+    </LinearLayout>
+</LinearLayout>

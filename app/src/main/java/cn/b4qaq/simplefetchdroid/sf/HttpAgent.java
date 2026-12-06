@@ -180,7 +180,7 @@ public final class HttpAgent {
         Map<String, java.util.List<String>> fields = conn.getHeaderFields();
         for (Map.Entry<String, List<String>> e : fields.entrySet()) {
             if (e.getKey() == null || e.getValue() == null || e.getValue().isEmpty()) continue;
-            resp.headers.put(e.getKey(), String.join(", ", e.getValue()));
+            resp.headers.put(e.getKey(), android.text.TextUtils.join(", ", e.getValue()));
         }
 
         java.io.InputStream is;

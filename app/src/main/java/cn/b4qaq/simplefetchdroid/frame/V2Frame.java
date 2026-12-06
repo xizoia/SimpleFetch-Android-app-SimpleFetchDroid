@@ -27,6 +27,8 @@ public final class V2Frame {
     public static final int CH_PROTOBUF = 1;
     public static final int CH_DATA = 2;
     public static final int CH_ACTIVITY = 5;
+    /** 网络数据通道：载荷为原始 IPv4 包（明文，不经 AES 加密）。参考 AstroBox network_stack。 */
+    public static final int CH_NETWORK = 7;
 
     public static final int OP_PLAINTEXT = 1;
     public static final int OP_ENCRYPTED = 2;

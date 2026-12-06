@@ -7,12 +7,15 @@ import android.util.Base64;
 import org.json.JSONObject;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -34,6 +37,34 @@ public class SfBridge {
         void onStatusChanged(String pkg, Status status);
         void onStatsChanged();
         void onLog(String line);
+        /** 请求列表变化（新增 / 状态更新 / 清空）时回调，用于刷新「请求列表」UI。 */
+        void onRequestsChanged();
+    }
+
+    /** 单条桥接请求记录（供「请求列表」展示：请求中 / 成功 / 失败）。 */
+    public static final class RequestEntry {
+        public enum State { REQUESTING, SUCCESS, FAILURE }
+        public final String id;
+        public final String pkg;
+        public final String method;
+        public final String url;
+        public final long time;
+        public final boolean sse;
+        /** 发起该请求的设备名（多设备汇总时标注来源）。 */
+        public final String deviceName;
+        public volatile State state = State.REQUESTING;
+        public volatile int statusCode = 0;
+        public volatile String detail = "";
+
+        RequestEntry(String pkg, String id, String method, String url, boolean sse, String deviceName) {
+            this.pkg = pkg;
+            this.id = id;
+            this.method = method;
+            this.url = url;
+            this.sse = sse;
+            this.deviceName = deviceName;
+            this.time = System.currentTimeMillis();
+        }
     }
 
     /** 无受检异常的 JSON 构建器。 */
@@ -85,10 +116,22 @@ public class SfBridge {
     private long okRequests = 0;
     private long failedRequests = 0;
 
+    /** 本桥接所属设备的名称，写入每条请求记录以标注来源（多设备汇总用）。 */
+    private volatile String deviceLabel = "";
+
+    /** 近期请求记录（供「请求列表」展示，新条目追加到末尾，超过上限移除最旧）。 */
+    private final List<RequestEntry> requests = new CopyOnWriteArrayList<>();
+    private static final int MAX_REQUESTS = 200;
+
     public SfBridge(DeviceSession session, Listener listener) {
         this.session = session;
         this.listener = listener;
         main.postDelayed(this::checkHeartbeats, HEARTBEAT_CHECK_MS);
+    }
+
+    /** 设置本桥接的设备名（创建后由持有方注入，用于请求来源标注）。 */
+    public void setDeviceLabel(String label) {
+        this.deviceLabel = label == null ? "" : label;
     }
 
     // ==================== 入口：设备侧消息 ====================
@@ -146,7 +189,9 @@ public class SfBridge {
                 }
                 break;
             default:
-                log(pkg, "未处理消息类型: " + type);
+                // 非 SF_ 开头的业务互联消息（如 DEVICEINFO / PUT_WEATHERDATA_DONE 等）
+                // 由上层 Eclipse/Eternal 客户端按 MAC 分派处理，这里静默忽略，避免误导性噪音日志。
+                if (type.startsWith("SF_")) log(pkg, "未处理消息类型: " + type);
                 break;
         }
     }
@@ -242,7 +287,10 @@ public class SfBridge {
         byte[] body = data.has("body")
                 ? data.optString("body", "").getBytes(StandardCharsets.UTF_8) : null;
 
+        RequestEntry entry = addRequest(pkg, id, method, url, sse);
+
         if (url.isEmpty()) {
+            setState(entry, RequestEntry.State.FAILURE, 0, "请求缺少url字段");
             sendError(pkg, id, 0, "请求缺少url字段");
             return;
         }
@@ -251,18 +299,24 @@ public class SfBridge {
         notifyStats();
 
         if (sse) {
-            runSse(pkg, id, method, url, headers, body, timeout);
+            runSse(pkg, id, method, url, headers, body, timeout, entry);
         } else {
             pool.execute(() -> {
                 try {
                     HttpAgent.Response resp = HttpAgent.execute(method, url, headers, body, timeout);
-                    boolean ok = resp.statusCode >= 200 && resp.statusCode < 300;
-                    if (ok) okRequests++; else failedRequests++;
+                    // 统计口径必须与列表状态一致：收到响应即视为请求完成（SUCCESS），
+                    // 响应内容（含 3xx/4xx）由手表端自行判断。此前仅按 2xx 计 ok、
+                    // 但列表无条件记 SUCCESS，导致「请求已成功、通知栏失败数却 +1」。
+                    // SSE/下载路径同样是「收到响应即成功」，这里统一。
+                    okRequests++;
                     notifyStats();
+                    setState(entry, RequestEntry.State.SUCCESS, resp.statusCode, null);
+                    log(pkg, "请求完成 [" + id + "] " + resp.statusCode + " " + method + " " + url);
                     sendResponse(pkg, id, resp);
                 } catch (Exception e) {
                     failedRequests++;
                     notifyStats();
+                    setState(entry, RequestEntry.State.FAILURE, 0, classifyError(e));
                     log(pkg, "请求异常 [" + id + "] " + url + " → " + classifyError(e));
                     sendError(pkg, id, 0, classifyError(e));
                 }
@@ -333,7 +387,8 @@ public class SfBridge {
     // ==================== SSE ====================
 
     private void runSse(String pkg, String id, String method, String url,
-                        Map<String, String> headers, byte[] body, int timeout) {
+                        Map<String, String> headers, byte[] body, int timeout,
+                        RequestEntry entry) {
         AtomicBoolean cancel = new AtomicBoolean(false);
         sseCancels.put(id, cancel);
         sseByApp.computeIfAbsent(pkg, k -> ConcurrentHashMap.newKeySet()).add(id);
@@ -355,12 +410,15 @@ public class SfBridge {
                 sendJson(pkg, sseEnd(id));
                 okRequests++;
                 notifyStats();
+                setState(entry, RequestEntry.State.SUCCESS, 0, null);
             } catch (Exception e) {
                 if (cancel.get()) {
                     sendJson(pkg, sseEnd(id));
+                    setState(entry, RequestEntry.State.SUCCESS, 0, null);
                 } else {
                     failedRequests++;
                     notifyStats();
+                    setState(entry, RequestEntry.State.FAILURE, 0, classifyError(e));
                     sendJson(pkg, J.obj()
                             .put("type", "SF_SSE_ERROR").put("status", classifyError(e))
                             .put("data", J.obj().put("id", id).done())
@@ -402,7 +460,10 @@ public class SfBridge {
         String filename = data.optString("filename", "");
         Map<String, String> headers = parseHeaders(data.optJSONObject("headers"));
 
+        RequestEntry entry = addRequest(pkg, id, "GET", url, false);
+
         if (url.isEmpty()) {
+            setState(entry, RequestEntry.State.FAILURE, 0, "下载请求缺少url字段");
             sendDlFail(pkg, id, "下载请求缺少url字段");
             return;
         }
@@ -416,6 +477,7 @@ public class SfBridge {
                 if (resp.statusCode < 200 || resp.statusCode >= 300) {
                     failedRequests++;
                     notifyStats();
+                    setState(entry, RequestEntry.State.FAILURE, 0, "HTTP " + resp.statusCode);
                     sendDlFail(pkg, id, "下载失败，HTTP " + resp.statusCode);
                     return;
                 }
@@ -423,6 +485,7 @@ public class SfBridge {
                 if (body.length == 0) {
                     failedRequests++;
                     notifyStats();
+                    setState(entry, RequestEntry.State.FAILURE, 0, "下载内容为空");
                     sendDlFail(pkg, id, "下载内容为空");
                     return;
                 }
@@ -444,10 +507,12 @@ public class SfBridge {
                 }
                 okRequests++;
                 notifyStats();
+                setState(entry, RequestEntry.State.SUCCESS, resp.statusCode, null);
                 log(pkg, "下载完成: " + filename + " " + body.length + " 字节 × " + total + " 片");
             } catch (Exception e) {
                 failedRequests++;
                 notifyStats();
+                setState(entry, RequestEntry.State.FAILURE, 0, classifyError(e));
                 sendDlFail(pkg, id, classifyError(e));
             }
         });
@@ -533,9 +598,54 @@ public class SfBridge {
         return statuses.getOrDefault(pkg, Status.DISCONNECTED);
     }
 
+    /** 当前已完成桥接（CONNECTED）的快应用包名，供开发者指令（如 GET_DEVICEINFO）广播使用。 */
+    public List<String> getConnectedPackages() {
+        List<String> out = new ArrayList<>();
+        for (Map.Entry<String, Status> e : statuses.entrySet()) {
+            if (e.getValue() == Status.CONNECTED) out.add(e.getKey());
+        }
+        return out;
+    }
+
     public long getTotalRequests() { return totalRequests; }
     public long getOkRequests() { return okRequests; }
     public long getFailedRequests() { return failedRequests; }
+
+    /** 返回近期请求记录的快照（新→旧需调用方自行反转，列表本身末尾为最新）。 */
+    public List<RequestEntry> getRequests() {
+        return new ArrayList<>(requests);
+    }
+
+    /** 清空「请求列表」（仅影响展示记录，不计入统计）。 */
+    public void clearRequests() {
+        requests.clear();
+        notifyRequests();
+    }
+
+    /** 新增一条请求记录（状态默认为「请求中」）并返回，便于后续更新状态。 */
+    private RequestEntry addRequest(String pkg, String id, String method, String url, boolean sse) {
+        RequestEntry e = new RequestEntry(pkg, id, method, url, sse, deviceLabel);
+        requests.add(e);
+        while (requests.size() > MAX_REQUESTS) requests.remove(0);
+        notifyRequests();
+        return e;
+    }
+
+    private void notifyRequests() {
+        if (listener != null) main.post(listener::onRequestsChanged);
+    }
+
+    /**
+     * 更新请求终态并通知 UI 刷新。所有「请求中 → 成功/失败」的赋值必须走这里，
+     * 否则请求列表的状态筛选与主页「任务正在处理」提示会停留在旧状态。
+     */
+    private void setState(RequestEntry e, RequestEntry.State s, int statusCode, String detail) {
+        if (e == null) return;
+        e.state = s;
+        if (statusCode > 0) e.statusCode = statusCode;
+        if (detail != null) e.detail = detail;
+        notifyRequests();
+    }
 
     public void shutdown() {
         main.removeCallbacksAndMessages(null);

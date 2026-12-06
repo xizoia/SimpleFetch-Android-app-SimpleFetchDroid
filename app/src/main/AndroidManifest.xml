@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
     <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="cn.b4qaq.simplefetchdroid"
-    android:versionCode="27"
-    android:versionName="1.5.20">
+    android:versionCode="189"
+    android:versionName="1.5.182">
 
-    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35" />
 
     <!-- BLE（Android 12+） -->
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
@@ -23,6 +23,17 @@
     <!-- HTTP 代理 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- 文件选择（AuthKey 提取器读取日志 / 数据库）：Android 12 及以下需存储权限 -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+
+    <!-- 导出文件到公共 Download 目录（API < 29 直写需写权限；API ≥ 29 走 MediaStore 无需权限） -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+
+    <!-- Android 11+ 文件选择器：直接访问 /Download/wearablelog 需「管理所有文件」权限 -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
     <!-- 后台保活：前台服务 + 常驻通知 + 防 CPU 休眠 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -50,9 +61,63 @@
             </intent-filter>
         </activity>
 
-        <!-- 关于大页面 -->
+        <!-- 安装快应用 / 表盘页 -->
         <activity
-            android:name=".ui.AboutActivity"
+            android:name=".ui.InstallActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- Eclipse 同步器页 -->
+        <activity
+            android:name=".ui.EclipseSyncActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- Eternal 天气同步器页 -->
+        <activity
+            android:name=".ui.EternalSyncActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- 背景图导入：内嵌图片处理工具（WebView），处理后预览确认 -->
+        <activity
+            android:name=".ui.ImageToolActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- 设置页（含原「关于」信息与连接选项） -->
+        <activity
+            android:name=".ui.SettingsActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- 日志读取页 -->
+        <activity
+            android:name=".ui.LogsActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- 背景图裁剪页（选图后进入） -->
+        <activity
+            android:name=".ui.CropActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- 应用内 WebView 页（AuthKey 教程 / 提取器） -->
+        <activity
+            android:name=".ui.WebActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- 「账号」Tab 页：用户中心 WebView（邮箱 / 密码记忆与自动填入） -->
+        <activity
+            android:name=".ui.AccountActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- 内置文件选择器（AuthKey 提取器选日志 / 数据库，定位 /Download/wearablelog） -->
+        <activity
+            android:name=".ui.FilePickerActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden" />
 

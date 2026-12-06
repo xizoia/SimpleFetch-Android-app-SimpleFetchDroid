@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ============ 快速绑定 · 准备 / 进度弹窗 ============
+     点击「已准备，开始」后不关闭本弹窗：隐藏开始按钮，展开进度条与「正在进行的操作」文字，
+     实时反映 GET_DEVICEINFO → 2 秒 → GET_APIKEY → 解析 → 完成的阶段。
+     含「以下信息来源于 X（包名）」说明；「激活类型」选项已按需求移除。
+     复用 dlg_confirm_ok / dlg_confirm_cancel 两个按钮 ID，使 skinObliqueDialog() 换肤生效。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/md3_dialog_surface"
+    android:elevation="6dp"
+    android:paddingStart="24dp"
+    android:paddingEnd="24dp"
+    android:paddingTop="24dp"
+    android:paddingBottom="20dp">
+
+    <TextView
+        android:id="@+id/dlg_confirm_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textColor="@color/md_on_surface"
+        android:textSize="24sp"
+        android:textStyle="bold"
+        android:fontFamily="sans-serif-medium"
+        android:text="@string/bind_ready_title" />
+
+    <TextView
+        android:id="@+id/dlg_confirm_msg"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:textColor="@color/md_on_surface_variant"
+        android:textSize="14sp"
+        android:lineSpacingExtra="3dp"
+        android:textIsSelectable="true"
+        android:text="@string/bind_ready_msg" />
+
+    <!-- 读取信息来源：以下信息来源于 [当前桥接应用名]（应用包名） -->
+    <TextView
+        android:id="@+id/bind_source_text"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:textColor="@color/md_primary"
+        android:textSize="12sp"
+        android:lineSpacingExtra="2dp"
+        android:textIsSelectable="true" />
+
+    <!-- 激活类型选项已按需求移除：准备弹窗只保留提示、信息来源、进度与操作按钮 -->
+
+    <!-- 进度区：点击「已准备，开始」后显示（弹窗本身不关闭） -->
+    <LinearLayout
+        android:id="@+id/bind_progress_area"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="18dp"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <!-- 谷歌原生 Material 扭曲进度条（indeterminate 横向伸缩动画） -->
+        <ProgressBar
+            android:id="@+id/bind_progress_bar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="8dp"
+            android:indeterminate="true"
+            android:indeterminateTint="@color/md_primary" />
+
+        <TextView
+            android:id="@+id/bind_progress_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:textColor="@color/md_on_surface"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:lineSpacingExtra="2dp" />
+
+        <TextView
+            android:id="@+id/bind_progress_count"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textColor="@color/md_on_surface_variant"
+            android:textSize="11sp" />
+
+        <!-- 读取过程中（含 3/4 项时）不显示「一键绑定」按钮：
+             该按钮只在读取完成后的结果弹窗中提供，避免读取中途误点中断流程。 -->
+    </LinearLayout>
+
+    <!-- 开始按钮区（进度开始后隐藏） -->
+    <LinearLayout
+        android:id="@+id/bind_button_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
+        android:orientation="vertical">
+
+        <Button
+            android:id="@+id/dlg_confirm_ok"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:background="@drawable/btn_filled"
+            android:textColor="@color/md_on_primary"
+            android:textSize="15sp"
+            android:textAllCaps="false"
+            android:text="@string/bind_ready_ok" />
+    </LinearLayout>
+
+    <!-- 取消 / 取消读取：始终可见 -->
+    <Button
+        android:id="@+id/dlg_confirm_cancel"
+        style="?android:attr/buttonBarButtonStyle"
+        android:layout_width="match_parent"
+        android:layout_height="50dp"
+        android:layout_marginTop="4dp"
+        android:background="?android:attr/selectableItemBackground"
+        android:textColor="@color/md_on_surface_variant"
+        android:textSize="15sp"
+        android:textAllCaps="false"
+        android:text="@string/cancel" />
+</LinearLayout>

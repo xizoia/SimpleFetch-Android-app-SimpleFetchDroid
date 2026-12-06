@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Wear OS Chip 左侧图标瓦片：淡紫实底 + 正圆形（图标反色为深紫），Wear OS Chip 标准的圆形图标槽 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="@color/md3_wear_primary" />
+</shape>

@@ -1,19 +1,292 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SimpleFetchDroid</string>
+    <string name="splash_status">应用正在初始化</string>
+    <string name="splash_tip">SimpleFetchDroid: 正在预载资源</string>
     <string name="quick_connect">上次设备 · 一键连接</string>
-    <string name="about">关于</string>
+    <string name="about">设置</string>
     <string name="about_title">关于 SimpleFetchDroid</string>
+
+    <!-- 设置页：连接选项 -->
+    <string name="set_section_connection">连接</string>
+    <string name="set_auto_reconnect">自动重连设备</string>
+    <string name="set_auto_reconnect_desc">设备意外断开后自动重新连接；间隔与次数可在下方自定义</string>
+    <string name="set_reconnect_params">自定义重连参数</string>
+    <string name="set_reconnect_delay">重连间隔（秒）</string>
+    <string name="set_reconnect_max">重连次数上限</string>
+    <string name="set_send_delay">安装发包延时（毫秒）</string>
+    <string name="set_send_delay_desc">每发一个分片后等待，0 为不延时。默认 10ms；设备接收不稳可调大。</string>
+    <string name="set_auto_reconnect_on">已开启自动重连设备</string>
+    <string name="set_auto_reconnect_off">已关闭自动重连设备</string>
+    <string name="set_auto_bridge">自动桥接最近应用</string>
+    <string name="set_auto_bridge_desc">开启后，设备上线时自动桥接最近使用过的快应用</string>
+    <string name="set_auto_bridge_on">已开启自动桥接最近应用</string>
+    <string name="set_auto_bridge_off">已关闭自动桥接最近应用</string>
+
+    <!-- 设置页：切换主题（UI 风格） -->
+    <string name="set_section_style">切换主题</string>
+    <string name="set_style_classic">经典圆角</string>
+    <string name="set_style_classic_desc">浅色圆角卡片，MIUI 风格</string>
+    <string name="set_style_oblique">倾斜几何</string>
+    <string name="set_style_oblique_desc">深色基底 · 切角卡片 · 斜切按钮 · 四色强调</string>
+    <string name="set_style_changed">已切换主题</string>
+    <!-- 设置页：应用主题（重载所有页面） -->
+    <string name="set_apply_title">应用</string>
+    <string name="set_apply_desc">重载主页等页面，使当前主题与背景设置立即生效</string>
+    <string name="set_apply_action">应用</string>
+    <string name="set_apply_toast">已重载页面</string>
+
+    <!-- 设置页：主题 -->
+    <string name="set_section_theme">主题</string>
+    <string name="set_theme_solid_label">纯色</string>
+    <string name="set_theme_solid_desc">使用当前版本的纯色主题（默认）</string>
+    <string name="set_theme_custom_label">自定义背景图</string>
+    <string name="set_theme_custom_desc">选择一张图片作为应用背景，可调节模糊与压暗</string>
+    <string name="set_theme_pick">选择背景图片</string>
+    <string name="set_theme_pick_hint">请选择一张图片作为背景</string>
+    <string name="set_theme_blur">背景模糊</string>
+    <string name="set_theme_dim">背景压暗</string>
+    <string name="set_theme_solid">已使用纯色主题（当前版本）</string>
+    <string name="set_theme_applied">已应用自定义背景</string>
+    <string name="set_theme_percent">%d%%</string>
+
+    <!-- 图片裁剪页（选完背景图后进入） -->
+    <string name="crop_title">选择背景显示区域</string>
+    <string name="crop_hint">拖动选框移动位置，拖动四角调整大小</string>
+    <string name="crop_confirm">使用此区域</string>
+    <string name="crop_cancel">取消</string>
+    <string name="crop_ratio_screen">屏幕比例</string>
+    <string name="crop_ratio_free">自由比例</string>
+    <string name="crop_failed">图片处理失败，请重试</string>
     <string name="about_desc">SimpleFetchDroid 将 SimpleFetch（AstroBox V2 的 Rust 插件）移植为独立安卓应用，无需依赖 AstroBox 宿主，即可让小米手环 / 手表通过 V5 协议认证并桥接快应用的 HTTP / SSE 请求。</string>
+    <string name="about_developer">应用开发：小周</string>
     <string name="about_projects">使用的开源项目</string>
     <string name="about_open_source">查看此应用开源代码</string>
     <string name="about_repo_hint">点击下列项目可前往其开源仓库</string>
+
+    <!-- 日志读取（首页「关于」旁入口） -->
+    <string name="logs_title">日志</string>
+    <string name="log_read_crash">读取闪退日志</string>
+    <string name="log_read_app">读取应用日志</string>
+    <string name="log_read_band">读取手环日志</string>
+    <string name="log_clear">清空日志</string>
+    <string name="log_clear_all">清空所有日志</string>
+    <string name="log_cleared">手环日志已清空</string>
+    <string name="log_cleared_all">已清空所有日志文件（手环日志 + 闪退日志）</string>
+    <string name="log_save">保存日志</string>
+    <string name="log_share">分享日志</string>
+    <string name="log_crash_none">暂无闪退记录（发生崩溃会自动记录到本机文件）</string>
+    <string name="log_empty">暂无日志，请先点击「读取闪退日志」或「读取应用日志」</string>
+    <string name="log_saved">已保存到「下载」：%s</string>
+    <string name="log_share_title">分享日志</string>
+    <string name="log_ready_crash">已读取闪退日志</string>
+    <string name="log_ready_app">已读取应用日志</string>
+    <string name="log_ready_band">已读取手环日志</string>
+    <string name="log_band_empty">暂无手环日志，连接设备后会产生记录（连接 / 会话 / 认证 / 快应用桥接等）</string>
+    <string name="log_read_fail">读取失败：%s</string>
+
+    <!-- 关于页：点击闪退（测试） -->
+    <string name="about_crash_test">点击闪退（测试）</string>
+    <string name="about_crash_hint">连续点击 3 次触发一次崩溃，用于验证闪退日志是否被记录</string>
+
+    <!-- 上次运行闪退提醒弹窗 -->
+    <string name="crash_report_title">应用在上一次运行时异常退出</string>
+    <string name="crash_report_msg">请将储物日志发送给开发者，并尝试重新操作</string>
+    <string name="crash_report_reason_title">可能闪退原因</string>
+    <string name="crash_report_btn_share">读取并分享日志</string>
+    <string name="crash_report_btn_view">查看日志</string>
+    <string name="crash_report_btn_ignore">忽略</string>
+    <string name="crash_report_no_detail">未获取到具体异常信息，请发送完整日志以便定位。</string>
 
     <string name="connect">连接</string>
     <string name="disconnect">断开</string>
     <string name="retry">重试</string>
     <string name="handshaking">握手中</string>
     <string name="refresh_apps">刷新应用</string>
+    <string name="switch_device">切换设备</string>
+    <string name="switch_device_hint">打开扫描页，连接或切换其他设备</string>
+    <string name="switch_device_current_mark">[目前]</string>
+    <string name="switch_device_done">已切换到 %1$s</string>
+    <string name="interrupt_connect">中断连接</string>
+    <string name="request_from_device">来源设备：%1$s</string>
+    <string name="install_target_prompt">点击切换安装目标设备</string>
+    <string name="install_target_changed">安装目标已切换为 %1$s</string>
+    <!-- Eclipse 同步器页 -->
+    <string name="eclipse_title">Eclipse 同步器</string>
+    <string name="eclipse_refresh">刷新</string>
+    <string name="eclipse_state_idle">未连接 · 点击卡片选择设备</string>
+    <string name="eclipse_state_connecting">连接中 · 正在与 Eclipse 握手…</string>
+    <string name="eclipse_state_ready">已连接 · Eclipse 协议就绪</string>
+    <string name="eclipse_connect">连接 Eclipse</string>
+    <string name="eclipse_reconnect">重新连接</string>
+    <string name="eclipse_target_prompt">点击切换 Eclipse 目标设备</string>
+    <string name="eclipse_target_dialog">选择目标设备</string>
+    <string name="eclipse_ready_toast">Eclipse 已就绪，正在加载数据</string>
+    <string name="eclipse_not_ready">请先连接 Eclipse</string>
+    <string name="eclipse_loading">读取中…</string>
+    <string name="eclipse_empty">暂无数据</string>
+    <string name="eclipse_untitled">未命名</string>
+    <string name="eclipse_req_fail">请求失败: %1$s</string>
+    <string name="eclipse_done">操作完成</string>
+    <string name="eclipse_overview_title">概览</string>
+    <string name="eclipse_sessions_title">会话</string>
+    <string name="eclipse_session_new">新建</string>
+    <string name="eclipse_new_session_hint">会话标题（可留空）</string>
+    <string name="eclipse_session_meta">%1$s · %2$d 个消息块</string>
+    <string name="eclipse_msg_count">%1$d 条消息 · %2$s</string>
+    <string name="eclipse_sessions_loaded">已加载 %1$d 个会话</string>
+    <string name="eclipse_act_view">查看消息</string>
+    <string name="eclipse_act_export">导出该会话</string>
+    <string name="eclipse_act_rename">重命名</string>
+    <string name="eclipse_act_delete">删除会话</string>
+    <string name="eclipse_confirm_del_session">删除手表上的会话「%1$s」？其消息与工作区将一并删除，不可撤销。</string>
+    <string name="eclipse_providers_title">供应商</string>
+    <string name="eclipse_provider_active">当前</string>
+    <string name="eclipse_provider_switch">切换供应商</string>
+    <string name="eclipse_confirm_switch_provider">切换供应商到「%1$s」？</string>
+    <string name="eclipse_no_custom_providers">无自定义供应商（使用内置官方中转）</string>
+    <string name="eclipse_add">添加</string>
+    <string name="eclipse_provider_add">添加供应商</string>
+    <string name="eclipse_provider_edit">编辑供应商</string>
+    <string name="eclipse_provider_del">删除供应商</string>
+    <string name="eclipse_provider_edit_models">编辑官方模型缓存</string>
+    <string name="eclipse_provider_name">显示名 *</string>
+    <string name="eclipse_provider_base_url">接口地址（OpenAI 兼容）*</string>
+    <string name="eclipse_provider_api_key">接口 Key（留空=无鉴权）</string>
+    <string name="eclipse_provider_models">模型列表（逗号分隔）</string>
+    <string name="eclipse_provider_active_model">当前模型</string>
+    <string name="eclipse_field_required">必填字段不能为空</string>
+    <string name="eclipse_confirm_del_provider">删除手表上的供应商「%1$s」？若其为当前生效供应商，将自动回落到官方中转。</string>
+    <string name="eclipse_prompt_add">添加 AI 设定</string>
+    <string name="eclipse_prompt_edit">编辑 AI 设定</string>
+    <string name="eclipse_prompt_del">删除 AI 设定</string>
+    <string name="eclipse_prompt_name">名称（最长 12 字）</string>
+    <string name="eclipse_prompt_content">系统提示词正文 *</string>
+    <string name="eclipse_confirm_del_prompt">删除 AI 设定「%1$s」？</string>
+    <string name="eclipse_act_view_content">查看全文</string>
+    <string name="eclipse_act_edit">编辑</string>
+    <string name="eclipse_restore">还原备份</string>
+    <string name="eclipse_restore_confirm">将备份中的 %1$d 个会话、供应商与 AI 设定写入手表？同名会话/供应商/设定不会被覆盖，将以新条目写入。</string>
+    <string name="eclipse_restore_running">还原中 %1$d / %2$d …</string>
+    <string name="eclipse_restore_done">还原完成：会话 %1$d、供应商 %2$d、设定 %3$d</string>
+    <string name="eclipse_restore_fail">还原失败: %1$s</string>
+    <string name="eclipse_restore_parse_fail">备份文件解析失败（不是有效的全量备份 JSON）</string>
+    <string name="eclipse_restore_empty">备份里没有可还原的数据</string>
+    <string name="eclipse_file_tap_hint">点击分组查看文件列表，再点击文件读取内容</string>
+    <string name="eclipse_file_reading">正在读取文件 %1$s …</string>
+    <string name="eclipse_file_saved">文件已保存: %1$s</string>
+    <string name="eclipse_file_bin_note">（二进制文件已保存到手机）</string>
+    <string name="eclipse_session_no_messages">该会话暂无消息</string>
+    <string name="eclipse_prompts_title">AI 设定</string>
+    <string name="eclipse_files_title">文件总览</string>
+    <string name="eclipse_files_summary">共 %1$d 个文件</string>
+    <string name="eclipse_backup">备份全部到手机</string>
+    <string name="eclipse_backup_hint">导出会话、消息、供应商与 AI 设定为 JSON，保存到系统 Download/EclipseSync/ 目录</string>
+    <string name="eclipse_backup_running">备份中，请勿离开页面…</string>
+    <string name="eclipse_backup_progress">备份中… %1$d/%2$d 个会话</string>
+    <string name="eclipse_backup_done">已备份到 %1$s</string>
+    <string name="eclipse_backup_fail">备份失败: %1$s</string>
+    <string name="eclipse_backup_busy">备份进行中</string>
+    <string name="eclipse_fetch_models">获取模型列表</string>
+    <string name="eclipse_fetching_models">获取中…</string>
+    <string name="eclipse_fetch_models_fail">获取模型失败: %1$s</string>
+    <string name="eclipse_fetch_models_empty">接口未返回任何模型</string>
+    <string name="eclipse_fetch_models_need_url">请先填写接口地址</string>
+    <string name="eclipse_models_pick">选择模型（可多选）</string>
+    <string name="eclipse_models_added">已添加 %1$d 个模型</string>
+    <string name="eclipse_models_picked">模型列表（已选 %1$d 个，点击重新选择）</string>
+    <!-- 导入自定义模型：输入多个模型名，尝试在现有缓存中寻找并添加 -->
+    <string name="eclipse_models_import_hint">输入多个模型名（逗号 / 换行分隔）：会先在现有模型中寻找匹配，命中则采用设备上的真实 ID，未命中按原样添加。可直接编辑下方列表进行增删。</string>
+    <string name="eclipse_models_import_empty">请输入至少一个模型名</string>
+    <string name="eclipse_models_import_result">已寻找并添加：匹配 %1$d 个，新增 %2$d 个</string>
+    <!-- 模型多选弹窗：插入新模型（手动输入多个，一起导入设备） -->
+    <string name="eclipse_models_insert_new">插入新模型</string>
+    <string name="eclipse_models_insert_hint">输入模型名，多个用逗号 / 换行 / 空格分隔</string>
+    <string name="eclipse_models_insert_done">已插入 %1$d 个新模型</string>
+    <string name="eclipse_models_insert_dup">输入的模型均已在列表中</string>
+    <string name="eclipse_export_btn">导出到 Download</string>
+    <string name="eclipse_export_done">已导出到 %1$s</string>
+    <string name="eclipse_export_fail">导出失败: %1$s</string>
+    <string name="eclipse_export_need_perm">请授予存储权限后重试导出</string>
+    <string name="eclipse_fs_view_hint">内容可长按选择复制，导出按钮保存到系统 Download/EclipseSync/</string>
+
+    <!-- ============ Eternal 天气同步器 ============ -->
+    <string name="eternal_title">Eternal 天气同步器</string>
+    <string name="eternal_state_idle">未连接</string>
+    <string name="eternal_state_connecting">连接中…</string>
+    <string name="eternal_state_ready">已连接 · 协议就绪</string>
+    <string name="eternal_connect">连接天气同步器</string>
+    <string name="eternal_reconnect">重新连接</string>
+    <string name="eternal_ready_toast">天气同步器已就绪</string>
+    <string name="eternal_not_ready">请先连接天气同步器</string>
+    <string name="eternal_loading">读取中…</string>
+    <string name="eternal_empty">暂无数据</string>
+    <string name="eternal_req_fail">请求失败: %1$s</string>
+    <string name="eternal_target_prompt">点击卡片可切换目标设备</string>
+    <string name="eternal_target_dialog">选择目标设备</string>
+    <string name="eternal_overview_title">设备概览</string>
+    <string name="eternal_city_title">城市管理</string>
+    <string name="eternal_weather_title">天气数据</string>
+    <string name="eternal_bg_title">背景图管理</string>
+    <string name="eternal_settings_title">同步设置</string>
+    <string name="eternal_refresh">刷新</string>
+    <string name="eternal_add_city">添加城市</string>
+    <string name="eternal_city_hint">输入城市名（如 北京），从搜索结果中选择</string>
+    <string name="eternal_search_city">搜索</string>
+    <string name="eternal_city_actions">城市操作</string>
+    <string name="eternal_city_delete">删除城市</string>
+    <string name="eternal_city_move_up">上移</string>
+    <string name="eternal_city_move_down">下移</string>
+    <string name="eternal_city_deleted">已删除城市</string>
+    <string name="eternal_city_added">已添加城市: %1$s</string>
+    <string name="eternal_city_reordered">已调整顺序</string>
+    <string name="eternal_sync_weather">同步天气</string>
+    <string name="eternal_sync_start">开始同步</string>
+    <string name="eternal_sync_pick_city">点击选择要同步的城市</string>
+    <string name="eternal_sync_picked_cities">已选 %1$d 个城市：%2$s</string>
+    <string name="eternal_sync_no_city">请先选择要同步的城市</string>
+    <string name="eternal_sync_days_pick">同步天数：7 天（点击修改）</string>
+    <string name="eternal_sync_days_picked">同步天数：%1$d 天</string>
+    <string name="eternal_sync_days_title">选择同步天数</string>
+    <string name="eternal_search_result_count">找到 %1$d 个城市，点击添加</string>
+    <string name="eternal_search_empty">无匹配城市</string>
+    <string name="eternal_bg_progress_title">背景上传进度</string>
+    <string name="eternal_bg_progress_pct">%1$d%%</string>
+    <string name="eternal_bg_progress_blocks">已传输 %1$d / %2$d 块</string>
+    <string name="eternal_bg_progress_target">正在传输到：%1$s（第 %2$d/%3$d 个）</string>
+    <string name="eternal_bg_cancel">取消传输</string>
+    <string name="eternal_bg_chunk_timeout">分片传输超时（超过 10 秒）</string>
+    <string name="eternal_syncing">同步中… %1$d/%2$d</string>
+    <string name="eternal_sync_done">天气同步完成</string>
+    <string name="eternal_sync_fail">天气同步失败: %1$s</string>
+    <string name="eternal_view_weather">查看天气</string>
+    <string name="eternal_view_warn">查看预警</string>
+    <string name="eternal_weather_detail">天气数据详情</string>
+    <string name="eternal_warn_detail">预警详情</string>
+    <string name="eternal_days">同步天数</string>
+    <string name="eternal_settings_hint">设置 APIKey、同步开关等（保存到手表端）</string>
+    <string name="eternal_apikey">APIKey</string>
+    <string name="eternal_set_apikey">设置 APIKey</string>
+    <string name="eternal_apikey_saved">APIKey 已保存到手表</string>
+    <string name="eternal_bg_supported">支持: %1$s</string>
+    <string name="eternal_bg_installed">已安装: %1$s</string>
+    <string name="eternal_bg_upload">上传背景</string>
+    <string name="eternal_bg_delete">删除背景</string>
+    <string name="eternal_bg_refresh">刷新背景缓存</string>
+    <string name="eternal_bg_pick_png">选择 PNG 图片作为背景</string>
+    <string name="eternal_bg_uploading">上传中 %1$s: %2$d/%3$d 块</string>
+    <string name="eternal_bg_done">背景已更新</string>
+    <string name="eternal_bg_state_installed">已安装 · 点击管理</string>
+    <string name="eternal_bg_state_missing">未安装 · 点击上传</string>
+    <string name="eternal_bg_manage">管理</string>
+    <string name="eternal_bg_refreshing">正在刷新背景缓存…</string>
+    <string name="eternal_fs_view_hint">内容可长按选择复制</string>
+    <string name="switch_device_title">选择要查看的设备</string>
+    <string name="switch_device_connected">已连接</string>
+    <string name="switch_device_current">当前</string>
+    <string name="search_apps_hint">搜索设备上的应用</string>
+    <string name="apps_no_match">没有匹配的应用</string>
+    <string name="app_meta_line">快应用 · v%d</string>
     <string name="refresh_bonded">刷新已配对设备</string>
     <string name="section_bonded">已配对设备</string>
     <string name="section_apps">设备上的快应用</string>
@@ -27,6 +300,65 @@
     <string name="tips_notify">通知权限需手动授权（设置 → 应用 → 通知）</string>
 
     <string name="section_recent">最近应用</string>
+    <string name="section_requests">请求列表</string>
+    <string name="requests_clear">清空</string>
+    <string name="requests_empty">暂无请求</string>
+    <string name="requests_total">共 %1$d 条</string>
+    <string name="sheet_close">关闭</string>
+
+    <!-- 请求列表状态筛选 -->
+    <string name="requests_filter_all">全部</string>
+    <string name="requests_filter_success">成功</string>
+    <string name="requests_filter_failure">失败</string>
+    <string name="requests_count_success">成功 %1$d 条 / 共 %2$d 条</string>
+    <string name="requests_count_failure">失败 %1$d 条 / 共 %2$d 条</string>
+    <string name="requests_empty_success">暂无成功的请求</string>
+    <string name="requests_empty_failure">暂无失败的请求</string>
+    <!-- 主页：有请求正在处理时显示在请求数旁边 -->
+    <string name="requests_processing">任务正在处理</string>
+    <string name="stats_processing_suffix"> · 任务正在处理</string>
+
+    <!-- 底部导航栏 -->
+    <string name="nav_home">主页</string>
+    <string name="nav_connect">连接</string>
+    <string name="nav_logs">日志</string>
+    <!-- 主页右上角「设置」旁的日志入口名称 -->
+    <string name="nav_device_logs">设备日志</string>
+    <string name="nav_settings">设置</string>
+    <string name="nav_about">关于</string>
+
+    <!-- 底部多选项 Tab 栏 -->
+    <string name="tab_home">首页</string>
+    <string name="tab_requests_logs">请求&amp;日志</string>
+    <string name="tab_account">账号</string>
+    <string name="tab_settings">设置</string>
+    <string name="account_title">账号中心</string>
+    <string name="account_url_hint">api.b4qaq.cn / user / overview</string>
+    <string name="account_autofill_hint">邮箱与密码仅保存在本机，下次打开自动填入</string>
+    <string name="account_load_fail">页面加载失败，请检查网络连接</string>
+    <string name="account_home">返回网页首页（api.b4qaq.cn/user/overview）</string>
+    <string name="account_refresh">刷新页面</string>
+    <string name="account_reloading">正在刷新页面…</string>
+    <string name="account_hide_bar">隐藏底栏</string>
+    <string name="account_hide_bar_on">已隐藏底部栏，关闭开关可恢复</string>
+    <string name="account_hide_bar_off">已恢复底部栏</string>
+    <string name="log_detail_entry">详情 ›</string>
+    <string name="req_requesting">请求中</string>
+    <string name="req_success">成功</string>
+    <string name="req_failed">失败</string>
+
+    <!-- 请求详情弹窗 -->
+    <string name="request_detail_title">请求详情</string>
+    <string name="request_detail_url">链接</string>
+    <string name="request_detail_method">方法</string>
+    <string name="request_detail_pkg">来源应用</string>
+    <string name="request_detail_time">时间</string>
+    <string name="request_detail_status">状态</string>
+    <string name="request_detail_code">HTTP 状态码</string>
+    <string name="request_detail_reason">失败原因</string>
+    <string name="request_detail_sse">SSE 流式</string>
+    <string name="request_detail_copy">复制链接</string>
+    <string name="request_detail_copied">已复制链接到剪贴板</string>
     <string name="recent_empty">（暂无成功桥接的应用）</string>
 
     <string name="section_device_info">设备信息</string>
@@ -41,15 +373,25 @@
     <!-- 手动输入 MAC 连接 -->
     <string name="hint_mac">手动输入蓝牙 MAC（AA:BB:CC:DD:EE:FF）</string>
     <string name="connect_by_mac">连接</string>
+    <string name="hero_manual_mac_hint">搜索不到设备？点击手动输入MAC蓝牙地址</string>
+    <string name="manual_mac_title">手动输入 MAC 地址</string>
+    <string name="manual_mac_support">输入手环 / 手表的蓝牙 MAC 地址，将直接发起连接</string>
+    <string name="manual_mac_hint">AA:BB:CC:DD:EE:FF</string>
+    <string name="manual_mac_connect">连接</string>
+    <string name="manual_mac_invalid">MAC 格式不正确，应为 AA:BB:CC:DD:EE:FF</string>
 
     <!-- 扫描附近设备 -->
     <string name="scan_nearby">扫描附近设备</string>
     <string name="stop_scan">停止扫描</string>
+    <string name="panel_scan_all">扫描全部设备</string>
+    <string name="panel_nearby_filtered">正在扫描 Xiaomi / REDMI 设备…</string>
+    <string name="panel_nearby_filtered_empty">未扫描到 Xiaomi / REDMI 设备 —— 可开启右上角「扫描全部设备」</string>
+    <string name="panel_paired_filtered_empty">暂无名称含 Xiaomi / REDMI 的已配对设备 —— 可开启右上角「扫描全部设备」</string>
 
     <!-- 图1 首页 Hero 卡片 -->
     <string name="hero_title">开始使用</string>
     <string name="hero_subtitle">扫描附近的小米手环 / 手表，或输入蓝牙 MAC 直接连接</string>
-    <string name="hero_scan">扫描</string>
+    <string name="hero_scan">扫描设备</string>
     <string name="hero_connect">连接</string>
     <string name="hero_status_off">未连接</string>
     <string name="hero_status_on">已连接</string>
@@ -76,8 +418,265 @@
     <string name="confirm">确认</string>
     <string name="cancel">取消</string>
 
+    <!-- AuthKey 录入弹窗（MD3 窗口） -->
+    <string name="authkey_input_support">输入该设备的 AuthKey 以建立加密连接。可在「小米运动健康 → 设备 → 开发者选项」中查看。</string>
+    <string name="authkey_input_hint">32 位十六进制 AuthKey</string>
+    <string name="authkey_input_helper">应为 32 位十六进制（0-9 / a-f）</string>
+    <string name="authkey_connect">连接</string>
+    <string name="authkey_format_error">AuthKey 格式不正确（应为 32 位十六进制）</string>
+
+    <!-- 弹窗内「获取 AuthKey」选项：跳转应用内教程页 -->
+    <string name="authkey_tutorial_option">获取 AuthKey</string>
+
+    <!-- 应用内 WebView 页（教程 / 提取器） -->
+    <string name="web_title_default">教程</string>
+    <string name="web_done_button">我已阅读教程并完成操作</string>
+    <string name="web_done_read_button">我已完成读取选项</string>
+    <string name="web_done_read_hint">请先查看提取器说明，5 秒后可点击「我已完成读取选项」</string>
+    <string name="web_storage_rationale">需要存储权限以选择日志 / 数据库文件</string>
+    <string name="web_perm_denied">未授予存储权限，可能无法选择部分文件</string>
+    <string name="web_load_fail">页面加载失败，请检查网络后重试</string>
+    <string name="web_clipboard_empty">剪贴板为空，请先复制 AuthKey</string>
+    <string name="authkey_clipboard_error">AuthKey 可能读取错误（应为 32 位十六进制）</string>
+    <string name="authkey_clipboard_title">使用剪贴板中的 AuthKey</string>
+    <string name="authkey_clipboard_msg">获取到剪贴板中的 AuthKey：\n%1$s\n\n是否使用 AuthKey 连接到 %2$s？</string>
+
+    <!-- 内置文件选择器（AuthKey 提取器选日志 / 数据库） -->
+    <string name="picker_title">选择文件</string>
+    <string name="picker_up">上一级</string>
+    <string name="picker_empty">该目录为空或无法访问（请先授予存储权限）</string>
+    <string name="picker_system">使用系统文件选择器</string>
+    <string name="picker_perm_rationale">需要存储权限以读取 wearablelog 目录中的文件</string>
+    <string name="picker_enter">进入</string>
+    <string name="picker_perm_allfiles">需要「管理所有文件」权限才能读取日志目录，正在打开权限设置</string>
+    <string name="picker_perm_denied_allfiles">未授予「管理所有文件」权限，部分文件可能不可用，可改用系统文件选择器</string>
+
     <!-- 连接中视觉态 -->
     <string name="hero_status_connecting">连接中</string>
     <string name="hero_connecting">连接 %s 中</string>
     <string name="hero_connecting_hint">正在尝试连接设备…</string>
+
+    <!-- 开发者模式：日志页 GET_DEVICEINFO 指令 -->
+    <string name="dev_cmd_get_deviceinfo">GET_DEVICEINFO</string>
+    <string name="dev_cmd_need_mode">请先在「设置 → 关于」开启开发者模式</string>
+    <string name="dev_cmd_no_device">请先连接设备</string>
+    <string name="dev_cmd_no_app">请先连接并桥接至少一个快应用</string>
+    <string name="dev_cmd_sent">已向 %1$d 个快应用发送 GET_DEVICEINFO</string>
+    <string name="dev_cmd_reply">设备消息 [%1$s]: %2$s</string>
+    <string name="dev_mode_title">开发者模式</string>
+    <string name="dev_mode_desc">开启后，「请求&amp;日志」页日志旁会出现 GET_DEVICEINFO 按钮；全屏日志底部还会出现指令输入框，可手动输入指令名或完整 JSON 发送给已桥接的快应用。发送内容与设备回复都会打印到日志区。</string>
+    <string name="dev_mode_unlock_hint">再点击 %1$d 次解锁开发者模式</string>
+    <string name="dev_mode_unlocked">开发者模式已解锁</string>
+    <string name="dev_mode_on">开发者模式已开启</string>
+    <string name="dev_mode_off">开发者模式已关闭</string>
+
+    <!-- 全屏日志查看 / 复制 -->
+    <string name="log_fullscreen">全屏</string>
+    <string name="log_fullscreen_title">日志 · 全屏查看</string>
+    <string name="log_fullscreen_close">关闭</string>
+    <string name="log_fullscreen_hint">长按日志文字可选择复制，或点击「复制全部」一键复制全部内容</string>
+    <string name="log_copy_all">复制全部</string>
+    <string name="log_copy_done">已复制 %1$d 行日志到剪贴板</string>
+    <string name="log_copy_empty">暂无日志可复制</string>
+
+    <!-- 全屏日志 · 开发者模式手动发送指令 -->
+    <string name="log_cmd_hint">输入指令，如 GET_DEVICEINFO（支持完整 JSON）</string>
+    <string name="log_cmd_send">发送</string>
+    <string name="log_cmd_empty">请输入要发送的指令</string>
+    <string name="log_cmd_bad_json">JSON 格式无效，请检查后重试</string>
+    <string name="log_cmd_sent">已向 %1$d 个快应用发送指令 %2$s</string>
+
+    <!-- 主页：快速绑定到 MingChengAPI 账号（基础版） -->
+    <string name="bind_title">快速绑定到 MingChengAPI 账号</string>
+    <string name="bind_subtitle">读取设备信息与 APIKEY，结果可逐项复制</string>
+    <string name="bind_go">开始</string>
+    <string name="bind_no_device">请先连接设备</string>
+    <string name="bind_no_app">请先连接并桥接至少一个快应用</string>
+    <string name="bind_running">正在读取中，请稍候</string>
+    <string name="bind_start">开始读取：GET_DEVICEINFO → 2 秒后 GET_APIKEY</string>
+    <string name="bind_log_start">快速绑定：开始顺序发送 GET_DEVICEINFO / GET_APIKEY</string>
+    <string name="bind_log_sent">快速绑定：已发送 %1$s → %2$s</string>
+    <string name="bind_log_device">快速绑定：读取到设备信息 product=%1$s deviceId=%2$s serial=%3$s</string>
+    <string name="bind_log_apikey">快速绑定：读取到 APIKEY</string>
+    <string name="bind_log_timeout">快速绑定：等待设备回复超时，展示已读取到的信息</string>
+    <string name="bind_dialog_title">绑定到 MingChengAPI 账号</string>
+    <string name="bind_dialog_hint">点击任意一项即可复制；未读取到的项会显示为「未读取到」</string>
+    <string name="bind_label_product">设备名</string>
+    <string name="bind_label_device_id">设备标识</string>
+    <string name="bind_label_serial">设备序列号</string>
+    <string name="bind_label_apikey">APIKEY</string>
+    <string name="bind_tap_copy">点击复制</string>
+    <string name="bind_not_found">未读取到</string>
+    <string name="bind_copy_all">复制全部</string>
+    <string name="bind_copied">已复制%1$s</string>
+    <string name="bind_copy_empty">该项未读取到，无法复制</string>
+    <string name="bind_copied_all">已复制全部读取到的信息</string>
+    <string name="bind_ready_title">准备快速绑定</string>
+    <string name="bind_ready_msg">请桥接一款接入了MingChengAPI的应用以准备获取设备信息</string>
+    <string name="bind_ready_ok">已准备，开始</string>
+    <string name="bind_got_it">知道了</string>
+    <string name="bind_block_no_device">尚未连接设备，请先连接设备并桥接一款接入了 MingChengAPI 的快应用，再点击「已准备，开始」。</string>
+    <string name="bind_block_no_app">未检测到已桥接的快应用，请先在设备上桥接一款接入了 MingChengAPI 的应用，再点击「已准备，开始」。</string>
+    <string name="bind_log_targets">快速绑定：已就绪，目标快应用 %1$d 个，12 秒后超时兜底</string>
+    <string name="bind_log_parse_fail">快速绑定：回复解析失败（%1$s）原文=%2$s</string>
+    <string name="bind_log_show">快速绑定：流程结束（已读取 %1$d/4 项），正在显示结果弹窗</string>
+    <string name="bind_log_dialog_shown">快速绑定：结果弹窗已显示</string>
+    <string name="bind_log_dialog_failed">快速绑定：结果弹窗显示失败，准备重试：%1$s</string>
+    <string name="bind_log_dialog_give_up">快速绑定：结果弹窗多次显示失败，请查看日志或重新点击开始</string>
+    <string name="bind_goto_user">前往 用户中心进行绑定</string>
+    <string name="bind_web_title">用户中心 · 设备绑定</string>
+    <string name="bind_web_url_hint">api.b4qaq.cn / user / devices</string>
+    <string name="bind_web_close">关闭</string>
+    <string name="bind_web_refresh">刷新页面</string>
+    <string name="bind_web_reloading">正在刷新页面…</string>
+    <string name="bind_web_load_fail">页面加载失败，请检查网络连接</string>
+    <string name="bind_float_title">已读取的设备信息</string>
+    <string name="bind_float_count">%1$d 项</string>
+    <string name="bind_float_expand">展开</string>
+    <string name="bind_float_collapse">收起</string>
+    <string name="bind_float_hint">点击任意一项，即可填入网页中当前正在输入的文本框</string>
+    <string name="bind_float_fill">填入</string>
+    <string name="bind_fill_done">已填入%1$s</string>
+    <string name="bind_fill_no_input">未找到输入框，请先点击网页中要填写的文本框</string>
+    <string name="bind_fill_no_value">该项未读取到，无法填入</string>
+    <string name="bind_log_open_user">快速绑定：在「账号」Tab 打开用户中心设备绑定页（复用同一 WebView，Cookie 同步）</string>
+
+    <!-- 激活类型选项 / 信息来源 / 读取进度 -->
+    <string name="bind_activ_title">激活类型</string>
+    <string name="bind_activ_1">分类一 · 使用设备信息激活</string>
+    <string name="bind_activ_1_fields">[设备名]  [设备标识]  [设备序列号]</string>
+    <string name="bind_activ_2">分类二 · 使用APIKEY激活</string>
+    <string name="bind_activ_2_fields">[APIKEY]</string>
+    <string name="bind_activ_selected">✓ 已选择</string>
+    <string name="bind_activ_select">选择</string>
+    <string name="bind_source_from">以下信息来源于 %1$s</string>
+    <string name="bind_source_unknown">未知（尚未检测到已桥接的快应用）</string>
+    <string name="bind_group1">分类一 · 使用设备信息激活</string>
+    <string name="bind_group2">分类二 · 使用APIKEY激活</string>
+    <string name="bind_group_current">（当前激活类型）</string>
+    <string name="bind_progress_step1">正在发送 GET_DEVICEINFO…</string>
+    <string name="bind_progress_step2">已发送 GET_DEVICEINFO，等待 2 秒后发送 GET_APIKEY…</string>
+    <string name="bind_progress_step3">正在发送 GET_APIKEY…</string>
+    <string name="bind_progress_device">已读取设备信息（%1$d/4 项），正在等待 APIKEY…</string>
+    <string name="bind_progress_apikey">已读取 APIKEY（%1$d/4 项）…</string>
+    <string name="bind_progress_done">读取完成（%1$d/4 项），正在显示结果…</string>
+    <string name="bind_progress_timeout">等待设备回复超时，正在整理已读取到的信息…</string>
+    <string name="bind_progress_count">已读取 %1$d/4 项</string>
+    <string name="bind_progress_cancel">取消读取</string>
+    <string name="bind_cancelled">已取消读取</string>
+    <string name="bind_log_activation">快速绑定：激活类型 = %1$s</string>
+    <string name="bind_log_source">快速绑定：信息来源于 %1$s</string>
+    <string name="bind_log_cancel">快速绑定：用户取消读取</string>
+
+    <!-- 绑定页浮窗：来源提示 / 键盘开关 / 自动下一项 -->
+    <string name="bind_float_source">以下信息来自 %1$s，点击绑定设备并输入 apikey 或设备信息</string>
+    <string name="bind_float_keyboard">是否允许弹出键盘</string>
+    <string name="bind_float_keyboard_on">已允许：填入后弹出键盘，输入完成自动跳到下一项</string>
+    <string name="bind_float_keyboard_off">已关闭：填入后不弹出键盘</string>
+    <string name="bind_float_next">下一项：%1$s</string>
+    <string name="bind_float_next_done">已全部填入，可再次点击任意项修改</string>
+    <string name="bind_float_row_next">下一项 · 填入</string>
+    <!-- 退出绑定页确认 -->
+    <string name="bind_done_title">绑定是否已完成</string>
+    <string name="bind_done_msg">是否已完成绑定？如未绑定可返回继续绑定，点击完成后仍可在设置中再次绑定</string>
+    <string name="bind_done_not_yet">尚未完成</string>
+    <string name="bind_done_yes">已完成，并隐藏该选项</string>
+    <string name="bind_entry_hidden_toast">已隐藏主页快速绑定入口，可在设置中再次绑定</string>
+    <string name="bind_log_done_yes">快速绑定：用户确认绑定已完成，主页入口已隐藏</string>
+    <string name="bind_log_done_no">快速绑定：用户选择尚未完成，返回继续绑定</string>
+    <!-- 设置页入口 -->
+    <string name="set_bind_entry_title">快速绑定MingChengAPI账号</string>
+    <string name="set_bind_entry_desc">读取设备信息与 APIKEY，前往用户中心完成绑定</string>
+    <!-- 一键绑定：拼接 deviceName/deviceId/onlyId 直接打开绑定链接，无需 APIKEY -->
+    <string name="bind_onekey">一键绑定</string>
+    <string name="bind_onekey_missing">设备信息尚未读取完整（设备名 / 设备标识 / 设备序列号），无法一键绑定</string>
+    <string name="bind_log_onekey">快速绑定：一键绑定 </string>
+    <!-- 绑定页顶栏「我已完成」：关闭页面并进入完成确认流程 -->
+    <string name="bind_web_done">我已完成</string>
+    <!-- 退出绑定页确认：「忽略」不做任何更改，仅关闭提示 -->
+    <string name="bind_done_ignore">忽略</string>
+
+    <!-- 通用 -->
+    <string name="back">返回</string>
+    <!-- 安装快应用 / 表盘 -->
+    <string name="install_title_short">安装</string>
+    <string name="install_title">安装快应用 / 表盘</string>
+    <string name="install_intro">选择本地 .rpk / .bin 快应用或 .face 表盘，推送到已连接的设备。</string>
+    <string name="install_not_connected">未连接设备，请先在首页连接并认证</string>
+    <string name="install_not_authed">设备未认证，请先在首页完成认证</string>
+    <string name="install_authed">设备已认证，可以安装</string>
+    <string name="install_pick_title">选择资源文件</string>
+    <string name="install_pick_hint">支持快应用 .rpk / .bin（ZIP 包）与表盘 .face；不安装固件</string>
+    <string name="install_pick_btn">添加文件（可多选）…</string>
+    <string name="install_queue_title">安装队列</string>
+    <string name="install_queue_clear">清空</string>
+    <string name="install_queue_empty">尚未添加文件。可一次多选，或分多次添加。</string>
+    <string name="install_selected">已选择：</string>
+    <string name="install_stop">停止安装</string>
+    <string name="install_queue_progress">正在安装 %1$d/%2$d：%3$s</string>
+    <string name="install_no_file">请先选择文件</string>
+    <string name="install_no_file_app">没有可用的文件选择器</string>
+    <string name="install_start">开始安装</string>
+    <string name="install_log_title">安装日志</string>
+    <string name="install_clear">清空日志</string>
+    <string name="install_note">安装协议参考 AstroBox 开源实现（AGPL-3.0 附加署名条款）。分片与安装均等待设备确认结果；若设备未回确认，请到设备端自查（表盘见「表盘列表」，快应用见应用列表）。日志中的包名、分片数与 RX 诊断可发给开发者排查。</string>
+
+    <!-- 图片处理工具（背景导入） -->
+    <string name="imgtool_title">图片处理</string>
+    <string name="imgtool_hint">裁剪压缩后点「压缩并下载」</string>
+    <string name="imgpreview_title">导入到手环？</string>
+    <string name="imgpreview_meta">图片已处理完成，尺寸 %1$d×%2$d · %3$s</string>
+    <string name="imgpreview_confirm">确认导入到手环</string>
+    <string name="imgpreview_large">大图预览</string>
+    <string name="imgpreview_cancel">取消</string>
+    <string name="imgtool_loading">正在载入图片处理工具…</string>
+    <string name="imgtool_ready">图片已导入，可开始处理</string>
+    <string name="imgtool_import_done">已导入手环</string>
+    <string name="imgtool_loading_site">网站正在加载…</string>
+    <string name="imgtool_submitting">已提交，正在导入…</string>
+    <string name="imgtool_decode_fail_title">图片无法解码</string>
+    <string name="imgtool_decode_fail_msg">当前图片无法在内置工具中打开。请前往网站使用在线工具处理后再导入。</string>
+    <string name="imgtool_open_site">前往网站处理</string>
+    <string name="imgtool_site_url">https://docs.b4qaq.cn/tools/image/</string>
+    <string name="eternal_settings_sync_title">天气同步器设置</string>
+    <string name="eternal_remember_sync">记住上一次同步设置</string>
+    <string name="eternal_remember_sync_desc">下次同步沿用上次选择的城市与天数</string>
+    <string name="eternal_auto_sync_app_open">天气应用打开时自动同步</string>
+    <string name="eternal_auto_sync_app_open_desc">检测到天气应用打开时自动连接并按上次设置同步（同时开启记住设置）</string>
+    <!-- 选图后询问 -->
+    <string name="eternal_bg_process_ask_title">是否处理该图片？</string>
+    <string name="eternal_bg_process_ask_msg">前往图片处理工具裁剪/压缩后导入效果更佳；也可不处理直接导入原图。</string>
+    <string name="eternal_bg_process_tool">前往工具进行处理(推荐)</string>
+    <string name="eternal_bg_process_direct">不处理该图片并直接导入</string>
+    <!-- 批量管理 -->
+    <string name="eternal_bg_batch">批量</string>
+    <string name="eternal_bg_batch_menu">批量管理背景图</string>
+    <string name="eternal_bg_batch_import">批量导入（一张图片传到所有背景）</string>
+    <string name="eternal_bg_batch_delete">批量删除所有已安装背景</string>
+    <string name="eternal_bg_batch_delete_confirm">确定删除所有已安装的背景图吗？</string>
+    <string name="eternal_bg_batch_deleting">正在批量删除… %1$d/%2$d</string>
+    <string name="eternal_bg_batch_done">批量操作完成</string>
+    <string name="eternal_bg_batch_no_installed">没有已安装的背景可删除</string>
+    <!-- 失败重试 / 断点续传 -->
+    <string name="eternal_bg_fail_title">导入失败</string>
+    <string name="eternal_bg_fail_detail">导入失败：%1$s</string>
+    <string name="eternal_bg_fail_retry">重试（从断点继续）</string>
+    <string name="eternal_bg_fail_remember">记住该失败的任务</string>
+    <string name="eternal_bg_fail_close">关闭</string>
+    <string name="eternal_bg_task_saved">已记住失败任务，可在背景列表上方点击继续</string>
+    <string name="eternal_bg_cancelled_saved">已中断传输，可在背景列表上方点击继续上次中断的任务</string>
+    <string name="eternal_bg_continue_task">继续上次中断的任务</string>
+    <string name="eternal_bg_continue_info">%1$s · 从第 %2$d 块继续</string>
+    <string name="eternal_bg_task_gone">任务文件已不存在，无法续传</string>
+    <!-- 批量勾选模式 -->
+    <string name="eternal_bg_batch_pick_title">勾选要操作的天气背景</string>
+    <string name="eternal_bg_batch_pick_hint">已勾选 %1$d 项，点击「确认」选择操作</string>
+    <string name="eternal_bg_batch_action_title">对选中背景执行</string>
+    <string name="eternal_bg_batch_add">添加背景图</string>
+    <string name="eternal_bg_batch_del">删除背景图</string>
+    <string name="eternal_bg_batch_none">请先勾选至少一个背景</string>
+    <string name="eternal_bg_batch_add_done">已选 %1$d 个背景，请选择图片</string>
+    <string name="eternal_bg_continue_queue">继续上次中断的任务（%1$d 项待处理）</string>
+    <string name="eternal_bg_batch_task_failed">批量中 %1$s 失败：%2$s（已记住，可稍后续传）</string>
+
 </resources>

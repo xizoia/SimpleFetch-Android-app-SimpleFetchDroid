@@ -1,0 +1,258 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ============ 用户中心 · 设备绑定页（全屏覆盖层，默认隐藏） ============
+     include 到 activity_main.xml 根 FrameLayout 最上层，盖住底栏与所有 Tab 页。
+     由结果弹窗底部的「前往 用户中心进行绑定」按钮打开，应用内 WebView 加载
+     https://api.b4qaq.cn/user/devices（与「账号」Tab 共用 WebView Cookie，登录状态保留）。
+
+     底部为「信息浮窗」：默认收起只显示一条标题栏，点击可展开。展开后显示信息来源提示、
+     「是否允许弹出键盘」开关、「下一项」指示与本次读取到的四项信息；点击任意一项通过注入
+     的 JS 填入网页中当前正在输入的文本框，输入/填入完成后自动推进到下一项。
+     浮窗是贴底 overlay，展开时网页仍在其上方可见，可随时收起避免遮挡。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/bind_web_layer"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/md_surface"
+    android:clickable="true"
+    android:focusable="true"
+    android:focusableInTouchMode="true"
+    android:visibility="gone">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <!-- 顶部栏：关闭 / 标题与网址 / 刷新 -->
+        <LinearLayout
+            android:id="@+id/bind_web_topbar"
+            android:layout_width="match_parent"
+            android:layout_height="?android:attr/actionBarSize"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@color/md_surface"
+            android:elevation="2dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp">
+
+            <ImageButton
+                android:id="@+id/bind_web_close"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:src="@drawable/ic_arrow_back"
+                android:contentDescription="@string/bind_web_close"
+                android:scaleType="fitCenter"
+                android:padding="8dp"
+                android:tint="@color/md_primary"
+                android:background="?android:attr/selectableItemBackgroundBorderless" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/bind_web_title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/bind_web_title"
+                    android:textColor="@color/md_on_surface"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:singleLine="true" />
+
+                <TextView
+                    android:id="@+id/bind_web_url"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/bind_web_url_hint"
+                    android:textColor="@color/md_on_surface_variant"
+                    android:textSize="10sp"
+                    android:singleLine="true"
+                    android:ellipsize="end" />
+            </LinearLayout>
+
+            <!-- 顶栏右侧「我已完成」：关闭绑定页并进入完成确认流程（两种绑定页通用） -->
+            <TextView
+                android:id="@+id/bind_web_done"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:minWidth="60dp"
+                android:gravity="center"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:text="@string/bind_web_done"
+                android:textColor="@color/md_primary"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:singleLine="true" />
+
+            <ImageButton
+                android:id="@+id/bind_web_refresh"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:src="@drawable/ic_refresh"
+                android:contentDescription="@string/bind_web_refresh"
+                android:scaleType="fitCenter"
+                android:padding="8dp"
+                android:tint="@color/md_primary"
+                android:background="?android:attr/selectableItemBackgroundBorderless" />
+        </LinearLayout>
+
+        <!-- 谷歌原生 Material 扭曲进度条（indeterminate 横向伸缩动画） -->
+        <ProgressBar
+            android:id="@+id/bind_web_progress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:indeterminate="true"
+            android:visibility="gone"
+            android:indeterminateTint="@color/md_primary" />
+
+        <WebView
+            android:id="@+id/bind_web_view"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="@color/md_surface" />
+    </LinearLayout>
+
+    <!-- ============ 底部信息浮窗（可展开 / 收起） ============ -->
+    <LinearLayout
+        android:id="@+id/bind_float_panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:orientation="vertical"
+        android:background="@drawable/bind_float_bg"
+        android:elevation="8dp"
+        android:layout_marginStart="10dp"
+        android:layout_marginEnd="10dp"
+        android:layout_marginBottom="12dp"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="10dp">
+
+        <!-- 标题栏：整行可点击切换展开 / 收起 -->
+        <LinearLayout
+            android:id="@+id/bind_float_header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingTop="9dp"
+            android:paddingBottom="9dp">
+
+            <TextView
+                android:id="@+id/bind_float_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/bind_float_title"
+                android:textColor="@color/md_on_surface"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/bind_float_count"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:textColor="@color/md_on_surface_variant"
+                android:textSize="10.5sp" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/bind_float_toggle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/bind_float_expand"
+                android:textColor="@color/md_primary"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- 展开后的内容：来源提示 + 说明 + 键盘开关 + 下一项 + 四项信息行 -->
+        <LinearLayout
+            android:id="@+id/bind_float_body"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <!-- 以下信息来自 [应用名(包名)]，点击绑定设备并输入 apikey 或设备信息 -->
+            <TextView
+                android:id="@+id/bind_float_source"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/md_primary"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:lineSpacingExtra="2dp"
+                android:textIsSelectable="true" />
+
+            <TextView
+                android:id="@+id/bind_float_hint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:paddingBottom="6dp"
+                android:text="@string/bind_float_hint"
+                android:textColor="@color/md_on_surface_variant"
+                android:textSize="10.5sp"
+                android:lineSpacingExtra="2dp" />
+
+            <!-- 是否允许弹出键盘 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/bind_float_keyboard"
+                    android:textColor="@color/md_on_surface"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <Switch
+                    android:id="@+id/bind_float_keyboard_switch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <!-- 输入完一项后自动推进：下一项提示 -->
+            <TextView
+                android:id="@+id/bind_float_next"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="6dp"
+                android:textColor="@color/md_primary"
+                android:textSize="10.5sp" />
+
+            <LinearLayout
+                android:id="@+id/bind_float_rows"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </LinearLayout>
+    </LinearLayout>
+
+</FrameLayout>

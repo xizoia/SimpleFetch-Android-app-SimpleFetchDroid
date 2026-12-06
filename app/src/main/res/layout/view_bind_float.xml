@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ============ 快速绑定 · 顶部信息浮窗（可展开 / 收起） ============
+     控件 ID 与 view_bind_web.xml 中的浮窗完全一致，便于复用同一套填入逻辑。
+     由 activity_account.xml include 进「账号」Tab 页：默认隐藏，仅在从结果弹窗
+     「前往 用户中心进行绑定」进入账号页时显示；一键绑定页不显示。
+     紧贴在顶部栏下方：底部 Tab 栏是覆盖整个内容区的全局浮层，浮窗放在底部会被它
+     遮住而无法点击，故改为顶部对齐；marginTop 仅为兜底值，运行时由 AccountPage
+     按顶栏实测高度精确覆盖，保证任意设备/主题下都正好落在顶栏下方。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/bind_float_panel"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_gravity="top"
+    android:orientation="vertical"
+    android:background="@drawable/bind_float_bg"
+    android:elevation="8dp"
+    android:layout_marginStart="10dp"
+    android:layout_marginEnd="10dp"
+    android:layout_marginTop="60dp"
+    android:paddingStart="14dp"
+    android:paddingEnd="14dp"
+    android:paddingTop="4dp"
+    android:paddingBottom="10dp"
+    android:visibility="gone">
+
+    <!-- 标题栏：整行可点击切换展开 / 收起 -->
+    <LinearLayout
+        android:id="@+id/bind_float_header"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:clickable="true"
+        android:focusable="true"
+        android:paddingTop="9dp"
+        android:paddingBottom="9dp">
+
+        <TextView
+            android:id="@+id/bind_float_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/bind_float_title"
+            android:textColor="@color/md_on_surface"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/bind_float_count"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:textColor="@color/md_on_surface_variant"
+            android:textSize="10.5sp" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/bind_float_toggle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/bind_float_expand"
+            android:textColor="@color/md_primary"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- 展开后的内容：来源提示 + 说明 + 键盘开关 + 下一项 + 四项信息行 -->
+    <LinearLayout
+        android:id="@+id/bind_float_body"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/bind_float_source"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/md_primary"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:lineSpacingExtra="2dp"
+            android:textIsSelectable="true" />
+
+        <TextView
+            android:id="@+id/bind_float_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:paddingBottom="6dp"
+            android:text="@string/bind_float_hint"
+            android:textColor="@color/md_on_surface_variant"
+            android:textSize="10.5sp"
+            android:lineSpacingExtra="2dp" />
+
+        <!-- 是否允许弹出键盘 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/bind_float_keyboard"
+                android:textColor="@color/md_on_surface"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+
+            <Switch
+                android:id="@+id/bind_float_keyboard_switch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/bind_float_next"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="6dp"
+            android:textColor="@color/md_primary"
+            android:textSize="10.5sp" />
+
+        <LinearLayout
+            android:id="@+id/bind_float_rows"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </LinearLayout>
+</LinearLayout>

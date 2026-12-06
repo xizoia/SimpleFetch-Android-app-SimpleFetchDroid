@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 用户中心绑定页底部「信息浮窗」容器：不透明圆角卡片。
+     倾斜几何（强制暗色）下由 BindWebPage.applyTheme() 换成斜切实色面板。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/md_surface_container" />
+    <stroke android:width="1dp" android:color="@color/md_outline" />
+    <corners android:radius="18dp" />
+</shape>

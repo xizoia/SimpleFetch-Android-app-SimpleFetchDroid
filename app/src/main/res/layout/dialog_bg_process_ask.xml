@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 选图后询问是否处理图片：三个竖排选项，取消在最下面。
+     使用自定义布局而非 setItems，规避部分 ROM（MIUI）下 setMessage+setItems 组合
+     导致列表项不渲染、只剩标题和说明的显示异常。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/md3_dialog_surface"
+    android:elevation="6dp"
+    android:paddingStart="22dp"
+    android:paddingEnd="22dp"
+    android:paddingTop="20dp"
+    android:paddingBottom="18dp">
+
+    <TextView
+        android:id="@+id/bg_ask_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/eternal_bg_process_ask_title"
+        android:textColor="@color/md_on_surface"
+        android:textSize="18sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/bg_ask_msg"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="@string/eternal_bg_process_ask_msg"
+        android:textColor="@color/md_on_surface_variant"
+        android:textSize="13sp"
+        android:lineSpacingExtra="2dp" />
+
+    <!-- 选项1：推荐，固定蓝高亮 -->
+    <Button
+        android:id="@+id/bg_ask_tool"
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:layout_marginTop="16dp"
+        android:text="@string/eternal_bg_process_tool"
+        style="@style/Widget.SFD.Button.Filled" />
+
+    <!-- 选项2：直接导入原图 -->
+    <Button
+        android:id="@+id/bg_ask_direct"
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:layout_marginTop="8dp"
+        android:text="@string/eternal_bg_process_direct"
+        style="@style/Widget.SFD.Button.Outlined" />
+
+    <!-- 选项3：取消，最下面 -->
+    <Button
+        android:id="@+id/bg_ask_cancel"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:layout_marginTop="8dp"
+        android:text="@android:string/cancel"
+        style="@style/Widget.SFD.Button.Outlined" />
+</LinearLayout>

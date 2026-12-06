@@ -1,0 +1,503 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Eclipse 同步器页：手机直连手表上的 Eclipse 快应用（interconnect 协议）。
+     根布局用 FrameLayout：全屏查看层（eclipse_fullscreen）作为兄弟节点覆盖整个页面（含顶栏）。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/eclipse_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
+    android:background="@color/md_surface">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+    <!-- 顶栏 -->
+    <LinearLayout
+        android:id="@+id/eclipse_top_bar"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp">
+
+        <Button
+            android:id="@+id/eclipse_back"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:text="@string/back"
+            style="@style/Widget.SFD.Button.Outlined" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="12dp"
+            android:text="@string/eclipse_title"
+            android:textSize="19sp"
+            android:textStyle="bold"
+            android:textColor="@color/md_on_surface" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:padding="16dp"
+        android:clipToPadding="false">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- 连接状态卡片（点击切换目标设备） -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp"
+                android:tag="card">
+
+                <TextView
+                    android:id="@+id/eclipse_state"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:padding="12dp"
+                    android:background="@drawable/md3_field"
+                    android:textColor="@color/md_on_surface_variant"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:text="@string/eclipse_state_idle" />
+
+                <Button
+                    android:id="@+id/btn_eclipse_connect"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/eclipse_connect"
+                    style="@style/Widget.SFD.Button.Filled" />
+            </LinearLayout>
+
+            <!-- 概览卡片 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:orientation="vertical"
+                android:padding="14dp"
+                android:tag="card">
+
+                <LinearLayout
+                    android:id="@+id/eclipse_overview_header"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp">
+
+                    <TextView
+                        android:id="@+id/eclipse_overview_arrow"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:text="▸"
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/md_primary" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/eclipse_overview_title"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/md_on_surface" />
+
+                    <Button
+                        android:id="@+id/btn_eclipse_overview"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minWidth="0dp"
+                        android:minHeight="0dp"
+                        android:paddingStart="14dp"
+                        android:paddingTop="6dp"
+                        android:paddingEnd="14dp"
+                        android:paddingBottom="6dp"
+                        android:textSize="12sp"
+                        android:text="@string/eclipse_refresh"
+                        style="@style/Widget.SFD.Button.Outlined" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/eclipse_overview"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="monospace"
+                    android:textSize="12sp"
+                    android:lineSpacingExtra="2dp"
+                    android:textColor="@color/md_on_surface_variant"
+                    android:visibility="gone"
+                    android:text="@string/eclipse_empty" />
+            </LinearLayout>
+
+            <!-- 会话卡片 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:orientation="vertical"
+                android:padding="14dp"
+                android:tag="card">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <TextView
+                        android:id="@+id/eclipse_sessions_title"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/eclipse_sessions_title"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/md_on_surface" />
+
+                    <Button
+                        android:id="@+id/btn_eclipse_sessions"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minWidth="0dp"
+                        android:minHeight="0dp"
+                        android:paddingStart="14dp"
+                        android:paddingTop="6dp"
+                        android:paddingEnd="14dp"
+                        android:paddingBottom="6dp"
+                        android:textSize="12sp"
+                        android:text="@string/eclipse_refresh"
+                        style="@style/Widget.SFD.Button.Outlined" />
+
+                    <Button
+                        android:id="@+id/btn_eclipse_session_new"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:minWidth="0dp"
+                        android:minHeight="0dp"
+                        android:paddingStart="14dp"
+                        android:paddingTop="6dp"
+                        android:paddingEnd="14dp"
+                        android:paddingBottom="6dp"
+                        android:textSize="12sp"
+                        android:text="@string/eclipse_session_new"
+                        style="@style/Widget.SFD.Button.Outlined" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/eclipse_sessions"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <!-- 供应商卡片 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:orientation="vertical"
+                android:padding="14dp"
+                android:tag="card">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/eclipse_providers_title"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/md_on_surface" />
+
+                    <Button
+                        android:id="@+id/btn_eclipse_provider_add"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:minWidth="0dp"
+                        android:minHeight="0dp"
+                        android:paddingStart="14dp"
+                        android:paddingTop="6dp"
+                        android:paddingEnd="14dp"
+                        android:paddingBottom="6dp"
+                        android:textSize="12sp"
+                        android:text="@string/eclipse_add"
+                        style="@style/Widget.SFD.Button.Outlined" />
+
+                    <Button
+                        android:id="@+id/btn_eclipse_providers"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minWidth="0dp"
+                        android:minHeight="0dp"
+                        android:paddingStart="14dp"
+                        android:paddingTop="6dp"
+                        android:paddingEnd="14dp"
+                        android:paddingBottom="6dp"
+                        android:textSize="12sp"
+                        android:text="@string/eclipse_refresh"
+                        style="@style/Widget.SFD.Button.Outlined" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/eclipse_providers"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <!-- AI 设定卡片 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:orientation="vertical"
+                android:padding="14dp"
+                android:tag="card">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/eclipse_prompts_title"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/md_on_surface" />
+
+                    <Button
+                        android:id="@+id/btn_eclipse_prompt_add"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:minWidth="0dp"
+                        android:minHeight="0dp"
+                        android:paddingStart="14dp"
+                        android:paddingTop="6dp"
+                        android:paddingEnd="14dp"
+                        android:paddingBottom="6dp"
+                        android:textSize="12sp"
+                        android:text="@string/eclipse_add"
+                        style="@style/Widget.SFD.Button.Outlined" />
+
+                    <Button
+                        android:id="@+id/btn_eclipse_prompts"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minWidth="0dp"
+                        android:minHeight="0dp"
+                        android:paddingStart="14dp"
+                        android:paddingTop="6dp"
+                        android:paddingEnd="14dp"
+                        android:paddingBottom="6dp"
+                        android:textSize="12sp"
+                        android:text="@string/eclipse_refresh"
+                        style="@style/Widget.SFD.Button.Outlined" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/eclipse_prompts"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <!-- 文件总览卡片 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:orientation="vertical"
+                android:padding="14dp"
+                android:tag="card">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/eclipse_files_title"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/md_on_surface" />
+
+                    <Button
+                        android:id="@+id/btn_eclipse_files"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minWidth="0dp"
+                        android:minHeight="0dp"
+                        android:paddingStart="14dp"
+                        android:paddingTop="6dp"
+                        android:paddingEnd="14dp"
+                        android:paddingBottom="6dp"
+                        android:textSize="12sp"
+                        android:text="@string/eclipse_refresh"
+                        style="@style/Widget.SFD.Button.Outlined" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/eclipse_files"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:textSize="13sp"
+                    android:lineSpacingExtra="2dp"
+                    android:textColor="@color/md_on_surface_variant"
+                    android:text="@string/eclipse_empty" />
+
+                <!-- 可点击的分组行（点分组 → 文件列表 → 读文件内容） -->
+                <LinearLayout
+                    android:id="@+id/eclipse_files_box"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <!-- 备份卡片 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:layout_marginBottom="16dp"
+                android:orientation="vertical"
+                android:padding="14dp"
+                android:tag="card">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btn_eclipse_backup"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_weight="1"
+                        android:text="@string/eclipse_backup"
+                        style="@style/Widget.SFD.Button.Filled" />
+
+                    <Button
+                        android:id="@+id/btn_eclipse_restore"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginStart="10dp"
+                        android:layout_weight="1"
+                        android:text="@string/eclipse_restore"
+                        style="@style/Widget.SFD.Button.Outlined" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/eclipse_backup_hint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:textSize="12sp"
+                    android:textColor="@color/md_on_surface_variant"
+                    android:text="@string/eclipse_backup_hint" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+    </LinearLayout>
+
+    <!-- ============ 全屏查看层：对话内容 / 文件列表 / 文件内容（覆盖整个页面，可返回） ============ -->
+    <FrameLayout
+        android:id="@+id/eclipse_fullscreen"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/md_surface"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp">
+
+                <ImageButton
+                    android:id="@+id/eclipse_fs_back"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="@drawable/btn_icon_ripple"
+                    android:src="@drawable/ic_arrow_back"
+                    android:tint="#FFFFFFFF"
+                    android:contentDescription="@string/back" />
+
+                <TextView
+                    android:id="@+id/eclipse_fs_title"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="12dp"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:textSize="17sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/md_on_surface" />
+            </LinearLayout>
+
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:padding="16dp"
+                android:clipToPadding="false">
+
+                <LinearLayout
+                    android:id="@+id/eclipse_fs_body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
+        </LinearLayout>
+    </FrameLayout>
+</FrameLayout>

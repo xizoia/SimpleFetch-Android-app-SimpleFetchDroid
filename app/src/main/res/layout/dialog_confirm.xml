@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Design 3 确认弹窗（与 AuthKey 录入弹窗同风格：圆角窗口 + 竖排长条按钮） -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/md3_dialog_surface"
+    android:elevation="6dp"
+    android:paddingStart="24dp"
+    android:paddingEnd="24dp"
+    android:paddingTop="24dp"
+    android:paddingBottom="20dp">
+
+    <!-- 标题（MD3 headlineSmall） -->
+    <TextView
+        android:id="@+id/dlg_confirm_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textColor="@color/md_on_surface"
+        android:textSize="24sp"
+        android:textStyle="bold"
+        android:fontFamily="sans-serif-medium"
+        android:text="确认" />
+
+    <!-- 正文（MD3 bodyMedium，支持多行） -->
+    <TextView
+        android:id="@+id/dlg_confirm_msg"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:textColor="@color/md_on_surface_variant"
+        android:textSize="14sp"
+        android:lineSpacingExtra="3dp"
+        android:textIsSelectable="true" />
+
+    <!-- 按钮区：竖排全宽长条（与连接弹窗一致） -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
+        android:orientation="vertical">
+
+        <!-- 主操作：Filled 蓝实底 -->
+        <Button
+            android:id="@+id/dlg_confirm_ok"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:background="@drawable/btn_filled"
+            android:textColor="@color/md_on_primary"
+            android:textSize="15sp"
+            android:textAllCaps="false"
+            android:text="确定" />
+
+        <!-- 次操作：文本按钮 -->
+        <Button
+            android:id="@+id/dlg_confirm_cancel"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:layout_marginTop="4dp"
+            android:background="?android:attr/selectableItemBackground"
+            android:textColor="@color/md_on_surface_variant"
+            android:textSize="15sp"
+            android:textAllCaps="false"
+            android:text="@string/cancel" />
+
+        <!-- 第三选项：默认隐藏，仅「绑定是否已完成」确认框启用（忽略，不做任何更改） -->
+        <Button
+            android:id="@+id/dlg_confirm_neutral"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="4dp"
+            android:background="?android:attr/selectableItemBackground"
+            android:textColor="@color/md_on_surface_variant"
+            android:textSize="14sp"
+            android:textAllCaps="false"
+            android:visibility="gone"
+            android:text="@string/bind_done_ignore" />
+    </LinearLayout>
+</LinearLayout>

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 启动开屏遮罩：AstroBox 风格深色启动屏 —— 中央超大应用名（DROID 蓝色）+ 底部加载转圈/状态/副标题。
+     全屏盖住内容（含底栏），短暂后淡出移除；统一深色，不随主题切换。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/splash_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FF1C1C1E"
+    android:clickable="true"
+    android:focusable="true">
+
+    <!-- 中央超大应用名（全大写、加字距；"DROID" 部分由代码染成蓝色） -->
+    <TextView
+        android:id="@+id/splash_app_name"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:text="@string/app_name"
+        android:textColor="#FFFFFFFF"
+        android:textSize="28sp"
+        android:textStyle="bold"
+        android:letterSpacing="0.02"
+        android:maxLines="1" />
+
+    <!-- 底部加载提示区：转圈 + 状态粗体白字 + 灰色副标题 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="52dp"
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
+
+        <!-- 经典圆环加载动画：蓝色主弧匀速旋转（代码挂载 RingProgressDrawable） -->
+        <View
+            android:id="@+id/splash_spinner"
+            android:layout_width="44dp"
+            android:layout_height="44dp" />
+
+        <TextView
+            android:id="@+id/splash_status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="@string/splash_status"
+            android:textColor="#FFFFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/splash_tip"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/splash_tip"
+            android:textColor="#FF9A9A9E"
+            android:textSize="12sp" />
+    </LinearLayout>
+</FrameLayout>

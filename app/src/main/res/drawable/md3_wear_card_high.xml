@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Wear OS MD3 强调容器（Hero / 主操作）：略亮的深灰紫底 + 超大圆角（36dp） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/md3_wear_card_high" />
+    <corners android:radius="36dp" />
+</shape>

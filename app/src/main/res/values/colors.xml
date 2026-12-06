@@ -4,8 +4,10 @@
 
     <!-- MIUIX / HyperOS 设计语言 · 浅色（Day）色板 -->
     <color name="md_primary">#3D7DFE</color>
+    <color name="md_primary_glass">#A63D7DFE</color>
     <color name="md_on_primary">#FFFFFF</color>
     <color name="md_primary_container">#E6EFFE</color>
+    <color name="md_primary_container_glass">#B3E6EFFE</color>
     <color name="md_on_primary_container">#0B3C8C</color>
 
     <color name="md_secondary_container">#EAEFF5</color>
@@ -13,6 +15,7 @@
     <color name="md_surface">#F1F2F4</color>
     <color name="md_surface_dim">#E6E8EB</color>
     <color name="md_surface_container">#FFFFFF</color>
+    <color name="md_surface_glass">#99FFFFFF</color>
     <color name="md_surface_container_high">#F5F6F8</color>
 
     <color name="md_on_surface">#1A1B1E</color>
@@ -24,7 +27,61 @@
     <color name="md_warning">#D99200</color>
     <color name="md_error">#E5484D</color>
 
+    <!-- Material Design 3（Wear OS 模式）色板 -->
+    <color name="md3_primary">#6750A4</color>
+    <color name="md3_on_primary">#FFFFFF</color>
+    <color name="md3_primary_container">#EADDFF</color>
+    <color name="md3_on_primary_container">#21005D</color>
+    <color name="md3_secondary_container">#E8DEF8</color>
+    <color name="md3_on_secondary_container">#1D192B</color>
+    <color name="md3_surface">#FFFBFE</color>
+    <color name="md3_surface_variant">#E7E0EC</color>
+    <color name="md3_on_surface">#1C1B1F</color>
+    <color name="md3_on_surface_variant">#49454F</color>
+    <color name="md3_outline">#79747E</color>
+
     <!-- 终端日志（保持深色才像终端） -->
     <color name="md_log_bg">#14161A</color>
     <color name="md_log_text">#9AA0A6</color>
+
+    <!-- ===== 全屏日志：统一黑屏（不随主题换肤） ===== -->
+    <color name="log_fs_bg">#FF000000</color>
+    <color name="log_fs_panel">#FF101012</color>
+    <color name="log_fs_text">#FFE8EAED</color>
+    <color name="log_fs_dim">#FF8A8F98</color>
+    <color name="log_fs_line">#33FFFFFF</color>
+
+    <!-- ===== Wear OS 手表模式 · Material Design 3 专用色板 =====
+         手表端界面始终为深色（不随系统深浅切换），故仅在此处定义一次：
+         纯黑底 + 深灰紫容器 + 淡紫强调，贴近 Wear OS 原生应用的观感。 -->
+    <color name="md3_wear_bg">#000000</color>
+    <color name="md3_wear_surface">#141218</color>
+    <color name="md3_wear_card">#211F26</color>
+    <color name="md3_wear_card_high">#2B2930</color>
+    <color name="md3_wear_on_surface">#E6E1E5</color>
+    <color name="md3_wear_on_surface_variant">#CAC4D0</color>
+    <color name="md3_wear_primary">#D0BCFF</color>
+    <color name="md3_wear_on_primary">#381E72</color>
+    <color name="md3_wear_primary_container">#4F378B</color>
+    <color name="md3_wear_on_primary_container">#EADDFF</color>
+    <color name="md3_wear_outline">#49454F</color>
+    <color name="md3_wear_error">#FFB4AB</color>
+
+    <!-- ===== 倾斜几何主题（UI 风格 oblique·Oblique UI） =====
+         深色基底 + 粉黄青紫四色强调 + 斜切/切角几何。参考设计稿 Oblique UI System。 -->
+    <color name="oblique_bg">#0A0A0F</color>
+    <color name="oblique_panel">#13131C</color>
+    <color name="oblique_panel2">#1B1B26</color>
+    <color name="oblique_ink">#F5F5F8</color>
+    <color name="oblique_dim">#8E8EA6</color>
+    <color name="oblique_line">#1AFFFFFF</color>
+    <color name="oblique_pink">#FF4D6D</color>
+    <color name="oblique_cyan">#22E4FF</color>
+    <color name="oblique_purple">#8B6BFF</color>
+    <color name="oblique_on_accent">#0A0A0F</color>
+    <!-- 磨砂透明面板：半透明深色，让背景模糊背板透出 -->
+    <color name="oblique_panel_frost">#9913131C</color>
+    <color name="oblique_panel2_frost">#991B1B26</color>
+    <!-- 行分隔横杠 -->
+    <color name="oblique_divider">#33FFFFFF</color>
 </resources>

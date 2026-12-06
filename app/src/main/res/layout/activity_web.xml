@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 应用内 WebView 页：教程 / AuthKey 提取器。顶部栏 + 全屏 WebView + 可选底部操作栏 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/md_surface"
+    android:fitsSystemWindows="true">
+
+    <!-- 顶部应用栏 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="?android:attr/actionBarSize"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@color/md_surface"
+        android:elevation="2dp"
+        android:paddingStart="4dp"
+        android:paddingEnd="12dp">
+
+        <ImageButton
+            android:id="@+id/web_back"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:src="@android:drawable/ic_menu_close_clear_cancel"
+            android:contentDescription="关闭"
+            android:tint="@color/md_on_surface" />
+
+        <TextView
+            android:id="@+id/web_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:textColor="@color/md_on_surface"
+            android:textSize="18sp"
+            android:textStyle="bold"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:text="@string/web_title_default" />
+    </LinearLayout>
+
+    <!-- 加载进度条 -->
+    <!-- 谷歌原生 Material 扭曲进度条（indeterminate 横向伸缩动画） -->
+    <ProgressBar
+        android:id="@+id/web_progress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="3dp"
+        android:indeterminate="true"
+        android:visibility="gone"
+        android:indeterminateTint="@color/md_primary" />
+
+    <!-- WebView -->
+    <WebView
+        android:id="@+id/web_view"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="@color/md_surface" />
+
+    <!-- 底部操作栏（仅在教程页显示「我已阅读教程并完成操作」） -->
+    <LinearLayout
+        android:id="@+id/web_bottom_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="@color/md_surface"
+        android:elevation="4dp"
+        android:fitsSystemWindows="true"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="14dp"
+        android:visibility="gone">
+
+        <Button
+            android:id="@+id/web_done"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:background="@drawable/btn_filled"
+            android:textColor="@color/md_on_primary"
+            android:textSize="15sp"
+            android:textAllCaps="false"
+            android:text="@string/web_done_button" />
+
+        <Button
+            android:id="@+id/web_done_read"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/btn_filled"
+            android:textColor="@color/md_on_primary"
+            android:textSize="15sp"
+            android:textAllCaps="false"
+            android:text="@string/web_done_read_button"
+            android:visibility="gone" />
+    </LinearLayout>
+</LinearLayout>

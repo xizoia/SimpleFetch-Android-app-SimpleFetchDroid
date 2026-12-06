@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import cn.b4qaq.simplefetchdroid.crypto.CryptoUtil;
+import cn.b4qaq.simplefetchdroid.install.InstallConsts;
 
 /**
  * 小米 V5 WearPacket 协议消息构建与解析（proto: wear.proto / wear_account.proto / wear_thirdparty_app.proto）。
@@ -135,6 +136,61 @@ public final class Wear {
             w.writeBytesField(payloadField, payload);
         }
         return w.toBytes();
+    }
+
+    // ==================== 安装构建器（快应用 / 表盘 / Mass）====================
+
+    /**
+     * 安装准备请求（快应用）：WearPacket{type=20, id=1,
+     * payload(22)=ThirdpartyApp{InstallRequest(2)=Request{package_name,version_code,package_size}}}
+     * 字段号已按 AstroBox 开源 proto 校准（v1.5.38）。
+     */
+    public static byte[] buildPrepareInstallApp(String packageName, long versionCode, long packageSize) {
+        byte[] request = new ProtoWriter()
+                .writeStringField(InstallConsts.F_PKG_NAME, packageName)
+                .writeVarintFieldAlways(InstallConsts.F_VERSION_CODE, versionCode)
+                .writeVarintFieldAlways(InstallConsts.F_PACKAGE_SIZE, packageSize)
+                .toBytes();
+        byte[] installRequest = new ProtoWriter()
+                .writeBytesField(InstallConsts.F_INSTALL_REQUEST, request)
+                .toBytes();
+        return wearPacket(InstallConsts.T_THIRDPARTY_APP, InstallConsts.AID_PREPARE_INSTALL,
+                InstallConsts.PAYLOAD_FIELD_THIRDPARTY, installRequest);
+    }
+
+    /**
+     * 安装准备请求（表盘）：WearPacket{type=4, id=4,
+     * payload(6)=WatchFace{PrepareInfo(6)={id, size, version_code=65536}}}
+     * 表盘类型/字段号已校准（v1.5.38/43）；id 传空串由设备从文件推断。
+     */
+    public static byte[] buildPrepareInstallWatchFace(long size) {
+        byte[] prepareInfo = new ProtoWriter()
+                .writeStringField(1, "")                                  // id（空串让设备推断）
+                .writeVarintFieldAlways(2, size)                          // size
+                .writeVarintFieldAlways(InstallConsts.F_WF_VERSION_CODE, 65536L)
+                .toBytes();
+        byte[] watchFace = new ProtoWriter()
+                .writeBytesField(InstallConsts.WF_PREPARE_INFO, prepareInfo)
+                .toBytes();
+        return wearPacket(InstallConsts.T_WATCH_FACE, InstallConsts.WF_PREPARE_INSTALL,
+                InstallConsts.PAYLOAD_FIELD_WATCH_FACE, watchFace);
+    }
+
+    /**
+     * Mass 准备请求：WearPacket{type=22, id=0,
+     * payload(24)=Mass{PrepareRequest(1)={data_type, md5, length}}}
+     */
+    public static byte[] buildMassPrepare(int dataType, byte[] md5, long length) {
+        byte[] request = new ProtoWriter()
+                .writeVarintFieldAlways(InstallConsts.F_MASS_DATA_TYPE, dataType)
+                .writeBytesField(InstallConsts.F_MASS_MD5, md5)
+                .writeVarintFieldAlways(InstallConsts.F_MASS_LENGTH, length)
+                .toBytes();
+        byte[] mass = new ProtoWriter()
+                .writeBytesField(InstallConsts.F_MASS_PREPARE_REQUEST, request)
+                .toBytes();
+        return wearPacket(InstallConsts.T_MASS, InstallConsts.MASS_PREPARE_ID,
+                InstallConsts.PAYLOAD_FIELD_MASS, mass);
     }
 
     // ==================== 解析 ====================
@@ -287,6 +343,26 @@ public final class Wear {
                     handler.onMessageContent(m);
                     break;
                 }
+                case 3: { // install_response（准备状态）
+                    ProtoReader ir = new ProtoReader(msg);
+                    while (ir.hasMore()) {
+                        int f = ir.readTag();
+                        if (f == InstallConsts.F_PREPARE_STATUS && ir.lastWireType == 0) {
+                            handler.onPrepareStatus((int) ir.readVarint());
+                        } else ir.skipValue();
+                    }
+                    break;
+                }
+                case 4: { // install_result（安装结果，成功码 0）
+                    ProtoReader ir = new ProtoReader(msg);
+                    while (ir.hasMore()) {
+                        int f = ir.readTag();
+                        if (f == 1 && ir.lastWireType == 0) {
+                            handler.onInstallResult((int) ir.readVarint());
+                        } else ir.skipValue();
+                    }
+                    break;
+                }
                 default: break;
             }
         }
@@ -324,5 +400,99 @@ public final class Wear {
         void onBasicInfo(Message basicInfo);
         void onAppStatus(Message status);
         void onMessageContent(Message message);
+        /** 安装准备状态（默认空实现，安装外的调用方不受影响）。 */
+        default void onPrepareStatus(int status) {}
+        /** 安装结果码（成功=0，默认空实现）。 */
+        default void onInstallResult(int code) {}
+    }
+
+    // ==================== 表盘 / Mass 解析（安装流程）====================
+
+    /** 解析 WatchFace 准备状态：payload field 5 直接是枚举（v1.5.43 校准）。返回 -1 表示未找到。 */
+    public static int parseWatchFacePrepareStatus(byte[] watchFaceBytes) {
+        ProtoReader r = new ProtoReader(watchFaceBytes);
+        while (r.hasMore()) {
+            int f = r.readTag();
+            if (f == InstallConsts.F_WF_PREPARE_STATUS && r.lastWireType == 0) return (int) r.readVarint();
+            r.skipValue();
+        }
+        return -1;
+    }
+
+    /** 解析 WatchFace 安装结果：payload field 7 → 子消息 field 2 code（成功码 2，v1.5.43 校准）。返回 -1 未找到。 */
+    public static int parseWatchFaceInstallResult(byte[] watchFaceBytes) {
+        ProtoReader r = new ProtoReader(watchFaceBytes);
+        while (r.hasMore()) {
+            int f = r.readTag();
+            if (f == InstallConsts.F_WF_RESULT && r.lastWireType == 2) {
+                byte[] result = r.readBytes();
+                ProtoReader ir = new ProtoReader(result);
+                while (ir.hasMore()) {
+                    int ff = ir.readTag();
+                    if (ff == InstallConsts.F_WF_RESULT_CODE && ir.lastWireType == 0) return (int) ir.readVarint();
+                    ir.skipValue();
+                }
+            } else r.skipValue();
+        }
+        return -1;
+    }
+
+    /**
+     * 解析 Mass 准备响应中的 expected_slice_length。返回 -1 未找到。
+     *
+     * <p>v1.5.143 真机 hex 校准。设备实际回包（type=22,id=0,payloadField=24）：
+     * <pre>
+     *   Mass (payload) {
+     *     field2 (PrepareResponse, oneof bytes) {
+     *       field1 = md5 (16B bytes)
+     *       field2 = 0
+     *       field4 = 0
+     *       field5 = 4096   ← expected_slice_length
+     *     }
+     *   }
+     * </pre>
+     * field1 是 md5（bytes），不是分片长度；v1.5.142 误按 field1 解析故仍超时。
+     * 这里按 F_EXPECTED_SLICE_LENGTH(=5) 找 varint，先扫当前层、再递归 oneof 子消息。
+     */
+    public static int parseExpectedSliceLength(byte[] massBytes) {
+        int direct = parseSliceField(massBytes);
+        if (direct > 0) return direct;
+        return parseSliceNested(massBytes, 3);
+    }
+
+    /** 在当前层找 F_EXPECTED_SLICE_LENGTH 的 varint。 */
+    private static int parseSliceField(byte[] bytes) {
+        try {
+            ProtoReader r = new ProtoReader(bytes);
+            while (r.hasMore()) {
+                int f = r.readTag();
+                if (f == InstallConsts.F_EXPECTED_SLICE_LENGTH && r.lastWireType == 0) {
+                    int v = (int) r.readVarint();
+                    if (v > 0) return v;
+                } else r.skipValue();
+            }
+        } catch (Exception ignored) {
+        }
+        return -1;
+    }
+
+    /** 递归进入 bytes 子消息找 field varint（兼容 oneof 包装层）。 */
+    private static int parseSliceNested(byte[] bytes, int depth) {
+        if (depth <= 0) return -1;
+        try {
+            ProtoReader r = new ProtoReader(bytes);
+            while (r.hasMore()) {
+                int f = r.readTag();
+                if (r.lastWireType == 2) {
+                    byte[] sub = r.readBytes();
+                    int v = parseSliceField(sub);
+                    if (v > 0) return v;
+                    v = parseSliceNested(sub, depth - 1);
+                    if (v > 0) return v;
+                } else r.skipValue();
+            }
+        } catch (Exception ignored) {
+        }
+        return -1;
     }
 }

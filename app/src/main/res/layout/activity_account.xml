@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 「账号」Tab 内嵌页：应用内 WebView 打开 https://api.b4qaq.cn/user/overview。
+     本布局由 MainActivity inflate 进 tab_content_host，底栏为全局唯一一份，故此处不再 include。
+     WebView 实例常驻（切走仅 View.GONE），离开再回来不会重新加载页面。
+     输入框（邮箱 / 密码）由 AccountPage 注入 JS 实现记忆与自动填入。
+
+     快速绑定的「一键绑定」与「前往 用户中心进行绑定」不再打开新的覆盖页面，
+     而是切到本 Tab 并在这个 WebView 内加载 /bind?... 或 /user/devices，
+     登录 Cookie 因此天然同步。顶栏「我已完成」与顶部信息浮窗默认隐藏，
+     仅在绑定流程中显示（复用 view_bind_float.xml）。
+     浮窗贴在顶栏下方：底部 Tab 栏是覆盖整个内容区的全局浮层，浮窗放底部会被遮挡。
+     顶栏网址栏实时显示当前所在网址（网页内跳转 / SPA 均同步）；左上角「主页」在当前
+     非 /user/overview 时返回网站首页。顶栏「隐藏底栏」开关开启后隐藏全局底部 Tab 栏，
+     切出本 Tab 时由 MainActivity 自动恢复，避免失去导航。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/account_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/md_surface">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <!-- 顶部标题栏：返回网页首页 / 标题与实时网址 / 我已完成 / 隐藏底栏 / 刷新 -->
+        <LinearLayout
+            android:id="@+id/account_top_bar"
+            android:layout_width="match_parent"
+            android:layout_height="?android:attr/actionBarSize"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@color/md_surface"
+            android:elevation="2dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp">
+
+            <ImageButton
+                android:id="@+id/account_home_btn"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:src="@drawable/ic_tab_home"
+                android:contentDescription="@string/account_home"
+                android:scaleType="fitCenter"
+                android:padding="8dp"
+                android:tint="@color/md_primary"
+                android:background="?android:attr/selectableItemBackgroundBorderless" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/account_title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/account_title"
+                    android:textColor="@color/md_on_surface"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:singleLine="true" />
+
+                <TextView
+                    android:id="@+id/account_url_hint"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/account_url_hint"
+                    android:textColor="@color/md_on_surface_variant"
+                    android:textSize="10sp"
+                    android:singleLine="true"
+                    android:ellipsize="end" />
+            </LinearLayout>
+
+            <!-- 绑定流程专用「我已完成」：默认隐藏，点击后先返回网站首页 /user/overview
+                 并结束绑定流程，再弹「绑定是否已完成」确认框 -->
+            <TextView
+                android:id="@+id/account_done_btn"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:minWidth="60dp"
+                android:gravity="center"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:text="@string/bind_web_done"
+                android:textColor="@color/md_primary"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:singleLine="true"
+                android:visibility="gone" />
+
+            <!-- 「隐藏底栏」开关：开启后隐藏全局底部 Tab 栏；切出「账号」Tab 自动恢复，
+                 避免在其它页面失去导航，回到账号页时按开关状态再次隐藏 -->
+            <Switch
+                android:id="@+id/account_hide_bar_switch"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:minWidth="0dp"
+                android:switchMinWidth="32dp"
+                android:switchPadding="3dp"
+                android:paddingStart="0dp"
+                android:paddingEnd="3dp"
+                android:text="@string/account_hide_bar"
+                android:textSize="9sp"
+                android:textColor="@color/md_on_surface_variant"
+                android:contentDescription="@string/account_hide_bar"
+                android:checked="false" />
+
+            <ImageButton
+                android:id="@+id/account_refresh_btn"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:src="@drawable/ic_refresh"
+                android:contentDescription="@string/account_refresh"
+                android:scaleType="fitCenter"
+                android:padding="8dp"
+                android:tint="@color/md_primary"
+                android:background="?android:attr/selectableItemBackgroundBorderless" />
+        </LinearLayout>
+
+        <!-- 加载进度条 -->
+        <!-- 谷歌原生 Material 扭曲进度条（indeterminate 横向伸缩动画） -->
+        <ProgressBar
+            android:id="@+id/account_progress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:indeterminate="true"
+            android:visibility="gone"
+            android:indeterminateTint="@color/md_primary" />
+
+        <!-- 网页主体：铺满剩余空间，半透明底栏浮在其上 -->
+        <WebView
+            android:id="@+id/account_web"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="@color/md_surface" />
+    </LinearLayout>
+
+    <!-- 快速绑定 · 顶部信息浮窗：紧贴在顶栏下方，默认隐藏，仅在「前往 用户中心进行绑定」流程中显示 -->
+    <include
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        layout="@layout/view_bind_float" />
+</FrameLayout>

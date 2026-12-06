@@ -4,6 +4,8 @@ import android.os.Handler;
 import android.os.Looper;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import cn.b4qaq.simplefetchdroid.ble.BleClient;
@@ -55,6 +57,16 @@ public class DeviceSession implements BleClient.Listener {
 
     // 各快应用指纹缓存（发消息需要 basic_info.fingerprint）
     private final java.util.Map<String, byte[]> fingerprints = new java.util.concurrent.ConcurrentHashMap<>();
+
+    // ===== 安装流程通信槽（CompletableFuture 请求-响应闩）=====
+    /** 准备状态闩：ThirdpartyApp(id=1) / WatchFace(id=4) 的 PrepareStatus。 */
+    private volatile CompletableFuture<Integer> installPrepareFuture;
+    /** Mass 准备闩：Mass(id=0) 的 expected_slice_length。 */
+    private volatile CompletableFuture<Integer> massPrepareFuture;
+    /** 安装结果闩：ThirdpartyApp(id=2) / WatchFace(id=5) 的 ReportInstallResult。 */
+    private volatile CompletableFuture<Integer> installResultFuture;
+    /** 等待期间收到的包诊断（type/id/field/hex），超时带回便于定位。 */
+    private final StringBuilder installDiag = new StringBuilder();
 
     public DeviceSession(BleClient ble, Listener listener, String authKeyHex) {
         this.ble = ble;
@@ -114,6 +126,10 @@ public class DeviceSession implements BleClient.Listener {
     public void onBleDisconnected() {
         authed = false;
         setState(State.DISCONNECTED);
+        // 断开时立即完成所有等待闩（-1），避免安装流程挂起到超时
+        completeFuture(installPrepareFuture, -1, "prepare");
+        completeFuture(massPrepareFuture, -1, "mass");
+        completeFuture(installResultFuture, -1, "result");
     }
 
     @Override
@@ -128,7 +144,15 @@ public class DeviceSession implements BleClient.Listener {
 
     @Override
     public void onData(int channel, int opcode, byte[] payload) {
-        if (channel != V2Frame.CH_PROTOBUF) return;
+        if (channel != V2Frame.CH_PROTOBUF) {
+            // Mass/Activity 通道：安装期间记录诊断（不影响正常桥接）
+            if (channel == V2Frame.CH_DATA && installDiag.length() < 4000) {
+                installDiag.append("RX CH_DATA op=").append(opcode)
+                        .append(" len=").append(payload.length)
+                        .append(" hex=").append(CryptoUtil.hex(payload)).append('\n');
+            }
+            return;
+        }
 
         byte[] raw;
         if (opcode == V2Frame.OP_ENCRYPTED) {
@@ -162,13 +186,19 @@ public class DeviceSession implements BleClient.Listener {
     }
 
     private void handleProtobuf(byte[] bytes) {
+        // v1.5.142：诊断覆盖整个 protobuf 通道（旧版只记录 CH_DATA，导致
+        // MassPrepare 响应走 CH_PROTOBUF 时诊断为空、无法定位）。
+        recordDiag("RX PB len=" + bytes.length + " hex=" + hexHead(bytes));
         Wear.Packet p;
         try {
             p = Wear.parsePacket(bytes);
         } catch (Exception e) {
+            recordDiag("PB 解析异常: " + e.getMessage());
             log("protobuf 解析异常: " + e.getMessage());
             return;
         }
+        recordDiag("  -> type=" + p.type + " id=" + p.id + " pf=" + p.payloadField
+                + " payload=" + (p.payload == null ? "null" : hexHead(p.payload)));
 
         switch (p.type) {
             case Wear.T_ACCOUNT: {
@@ -228,7 +258,50 @@ public class DeviceSession implements BleClient.Listener {
                         String text = new String(message.content, java.nio.charset.StandardCharsets.UTF_8);
                         listener.onInterconnectMessage(message.packageName, text);
                     }
+
+                    @Override
+                    public void onPrepareStatus(int status) {
+                        log("收到快应用准备状态: " + cn.b4qaq.simplefetchdroid.install.InstallConsts.prepareStatusText(status));
+                        completeFuture(installPrepareFuture, status, "prepare");
+                    }
+
+                    @Override
+                    public void onInstallResult(int code) {
+                        log("收到快应用安装结果码: " + code);
+                        completeFuture(installResultFuture, code, "result");
+                    }
                 });
+                return;
+            }
+            case cn.b4qaq.simplefetchdroid.install.InstallConsts.T_WATCH_FACE: {
+                // 表盘安装响应（type=4，校准值）：准备状态 field5 直接枚举 / 安装结果 field7→code
+                if (p.payload == null) return;
+                int status = Wear.parseWatchFacePrepareStatus(p.payload);
+                if (status >= 0) {
+                    log("收到表盘准备状态: " + cn.b4qaq.simplefetchdroid.install.InstallConsts.prepareStatusText(status));
+                    completeFuture(installPrepareFuture, status, "prepare");
+                    return;
+                }
+                int code = Wear.parseWatchFaceInstallResult(p.payload);
+                if (code >= 0) {
+                    log("收到表盘安装结果码: " + code);
+                    completeFuture(installResultFuture, code, "result");
+                }
+                return;
+            }
+            case cn.b4qaq.simplefetchdroid.install.InstallConsts.T_MASS: {
+                // Mass 准备响应：expected_slice_length（v1.5.142：无论成败都记日志，便于定位字段号）
+                if (p.payload == null) {
+                    log("收到 Mass 包但无 payload，忽略");
+                    return;
+                }
+                int slice = Wear.parseExpectedSliceLength(p.payload);
+                log("收到 Mass 包 id=" + p.id + " 解析分片长度=" + slice
+                        + " payload=" + hexHead(p.payload));
+                if (slice > 0) {
+                    log("收到 Mass 准备响应，每片长度=" + slice);
+                    completeFuture(massPrepareFuture, slice, "mass");
+                }
                 return;
             }
             default:
@@ -284,6 +357,90 @@ public class DeviceSession implements BleClient.Listener {
             log("AuthKey 格式非法，使用全零密钥");
         }
         return key;
+    }
+
+    // ==================== 安装流程对外操作 ====================
+
+    /** 提前启动结果监听（覆盖整个传输窗口，避免竞态丢失——v1.5.39 教训）。 */
+    public void beginResultAwait() {
+        installDiag.setLength(0);
+        installResultFuture = new CompletableFuture<>();
+    }
+
+    /** 发送准备请求并等待状态；超时返回 -1 并在 message 带回诊断。 */
+    public int prepareInstall(byte[] requestPb, int expectType, int expectId, long timeoutMs,
+                              String[] diagOut) {
+        if (!authed) { if (diagOut != null) diagOut[0] = "未认证"; return -1; }
+        installPrepareFuture = new CompletableFuture<>();
+        installDiag.setLength(0);
+        sendEncryptedIfAuthed(requestPb);
+        log("已发送安装准备请求 type=" + expectType + " id=" + expectId);
+        return awaitFuture(installPrepareFuture, timeoutMs, "准备状态", diagOut);
+    }
+
+    /** 发送 Mass 准备请求并等待 expected_slice_length；超时返回 -1。 */
+    public int massPrepare(byte[] requestPb, long timeoutMs, String[] diagOut) {
+        if (!authed) { if (diagOut != null) diagOut[0] = "未认证"; return -1; }
+        massPrepareFuture = new CompletableFuture<>();
+        sendEncryptedIfAuthed(requestPb);
+        log("已发送 Mass 准备请求");
+        return awaitFuture(massPrepareFuture, timeoutMs, "Mass 准备", diagOut);
+    }
+
+    /**
+     * 发送一个 Mass 分片（裸块：blocks_num|resume_block|MassFragment）。
+     *
+     * <p>v1.5.145 恢复 v1.5.43 正常版线格式：Mass 数据必须 AES-CTR 加密后走
+     * OP_ENCRYPTED，且 seq 用会话全局 seqCounter（与 protobuf 共用同一 seq 流）。
+     * v1.5.141 重构误改为明文+片号 seq，设备期望加密数据故丢弃 → 不安装。
+     */
+    public void sendMassBlock(byte[] plainBlock) {
+        if (!authed || encKey.length != 16) {
+            log("未认证，Mass 块被丢弃");
+            return;
+        }
+        byte[] enc = CryptoUtil.aesCtr(encKey, plainBlock, true);
+        ble.sendFrame(V2Frame.encodeDataEncrypted(seqCounter.getAndIncrement(), V2Frame.CH_DATA, enc));
+    }
+
+    /** 等待安装结果码（需先 beginResultAwait）；超时返回 -1。 */
+    public int awaitInstallResult(long timeoutMs, String[] diagOut) {
+        CompletableFuture<Integer> f = installResultFuture;
+        if (f == null) { if (diagOut != null) diagOut[0] = "未调用 beginResultAwait"; return -1; }
+        return awaitFuture(f, timeoutMs, "安装结果", diagOut);
+    }
+
+    private static void completeFuture(CompletableFuture<Integer> f, int value, String tag) {
+        if (f != null && !f.isDone()) f.complete(value);
+    }
+
+    /** 追加安装期 RX 诊断（限长，避免刷爆日志）。 */
+    private void recordDiag(String line) {
+        if (installDiag.length() < 4000) installDiag.append(line).append('\n');
+    }
+
+    /** 取字节 hex 预览（最多 96 字节），用于诊断里展示原始包。 */
+    private static String hexHead(byte[] bytes) {
+        if (bytes == null) return "null";
+        int n = Math.min(96, bytes.length);
+        String s = CryptoUtil.hex(java.util.Arrays.copyOf(bytes, n));
+        return bytes.length > n ? s + "…(" + bytes.length + "B)" : s;
+    }
+
+    /** 通用等待：超时把 RX 诊断写回 diagOut[0]。 */
+    private int awaitFuture(CompletableFuture<Integer> f, long timeoutMs, String what, String[] diagOut) {
+        try {
+            return f.get(timeoutMs, TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            log("等待" + what + "超时（" + (timeoutMs / 1000) + "s）");
+            if (diagOut != null) diagOut[0] = "等待" + what + "超时。RX 诊断:\n" + installDiag;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            if (diagOut != null) diagOut[0] = "等待被中断";
+        } catch (java.util.concurrent.ExecutionException e) {
+            if (diagOut != null) diagOut[0] = "等待异常: " + e.getMessage();
+        }
+        return -1;
     }
 
     // ==================== 对外操作 ====================

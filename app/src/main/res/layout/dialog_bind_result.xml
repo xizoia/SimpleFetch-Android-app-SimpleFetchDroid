@@ -1,0 +1,291 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ============ 快速绑定到 MingChengAPI 账号 · 结果弹窗 ============
+     展示 GET_DEVICEINFO 读到的 product / deviceId / serial 与 GET_APIKEY 读到的 data。
+     每一行整体可点击复制；底部提供「复制全部」与「关闭」。
+     复用 dlg_connect / dlg_cancel 两个 ID，使 skinObliqueDialog() 的倾斜几何换肤直接生效。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/md3_dialog_surface"
+    android:elevation="6dp"
+    android:paddingStart="24dp"
+    android:paddingEnd="24dp"
+    android:paddingTop="24dp"
+    android:paddingBottom="20dp">
+
+    <TextView
+        android:id="@+id/dlg_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/bind_dialog_title"
+        android:textColor="@color/md_on_surface"
+        android:textSize="21sp"
+        android:textStyle="bold"
+        android:singleLine="true"
+        android:ellipsize="end" />
+
+    <TextView
+        android:id="@+id/dlg_support"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/bind_dialog_hint"
+        android:textColor="@color/md_on_surface_variant"
+        android:textSize="13sp" />
+
+    <!-- 读取信息来源：以下信息来源于 [当前桥接应用名]（应用包名） -->
+    <TextView
+        android:id="@+id/bind_source_text"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textColor="@color/md_primary"
+        android:textSize="12sp"
+        android:lineSpacingExtra="2dp"
+        android:textIsSelectable="true" />
+
+    <LinearLayout
+        android:id="@+id/bind_rows"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="18dp"
+        android:orientation="vertical">
+
+        <!-- 分类一：使用设备信息激活 -->
+        <TextView
+            android:id="@+id/bind_group1_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/bind_group1"
+            android:textColor="@color/md_primary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <!-- 设备名 product -->
+        <LinearLayout
+            android:id="@+id/bind_row_product"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical"
+            android:background="@drawable/bind_row_bg"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:paddingTop="11dp"
+            android:paddingBottom="11dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/bind_label_product"
+                android:textColor="@color/md_on_surface_variant"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/bind_value_product"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="@color/md_on_surface"
+                android:textSize="13sp"
+                android:typeface="monospace" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/bind_tap_copy"
+                android:textColor="@color/md_primary"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <!-- 设备标识 deviceId -->
+        <LinearLayout
+            android:id="@+id/bind_row_device_id"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical"
+            android:background="@drawable/bind_row_bg"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:paddingTop="11dp"
+            android:paddingBottom="11dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/bind_label_device_id"
+                android:textColor="@color/md_on_surface_variant"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/bind_value_device_id"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="@color/md_on_surface"
+                android:textSize="12sp"
+                android:typeface="monospace" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/bind_tap_copy"
+                android:textColor="@color/md_primary"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <!-- 设备序列号 serial -->
+        <LinearLayout
+            android:id="@+id/bind_row_serial"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical"
+            android:background="@drawable/bind_row_bg"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:paddingTop="11dp"
+            android:paddingBottom="11dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/bind_label_serial"
+                android:textColor="@color/md_on_surface_variant"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/bind_value_serial"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="@color/md_on_surface"
+                android:textSize="12sp"
+                android:typeface="monospace" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/bind_tap_copy"
+                android:textColor="@color/md_primary"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <!-- 分类二：使用APIKEY激活 -->
+        <TextView
+            android:id="@+id/bind_group2_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="@string/bind_group2"
+            android:textColor="@color/md_primary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <!-- APIKEY data -->
+        <LinearLayout
+            android:id="@+id/bind_row_apikey"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical"
+            android:background="@drawable/bind_row_bg"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:paddingTop="11dp"
+            android:paddingBottom="11dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/bind_label_apikey"
+                android:textColor="@color/md_on_surface_variant"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/bind_value_apikey"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="@color/md_on_surface"
+                android:textSize="11sp"
+                android:typeface="monospace" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/bind_tap_copy"
+                android:textColor="@color/md_primary"
+                android:textSize="10sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/dlg_connect"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:background="@drawable/btn_filled"
+            android:textColor="@color/md_on_primary"
+            android:textSize="14sp"
+            android:textAllCaps="false"
+            android:text="@string/bind_copy_all" />
+
+        <Button
+            android:id="@+id/dlg_cancel"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:background="?android:attr/selectableItemBackground"
+            android:textColor="@color/md_on_surface_variant"
+            android:textSize="14sp"
+            android:textAllCaps="false"
+            android:text="@string/cancel" />
+    </LinearLayout>
+
+    <!-- 一键绑定：拼接 deviceName/deviceId/onlyId 直接打开 /bind 页，无需 APIKEY -->
+    <Button
+        android:id="@+id/btn_bind_onekey"
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/btn_filled"
+        android:textColor="@color/md_on_primary"
+        android:textSize="13sp"
+        android:textAllCaps="false"
+        android:text="@string/bind_onekey" />
+
+    <!-- 读取完成后：在底部提供「前往 用户中心进行绑定」入口，点击打开应用内 WebView 绑定页 -->
+    <Button
+        android:id="@+id/btn_bind_goto"
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/btn_outlined"
+        android:textColor="@color/md_primary"
+        android:textSize="13sp"
+        android:textAllCaps="false"
+        android:text="@string/bind_goto_user" />
+</LinearLayout>

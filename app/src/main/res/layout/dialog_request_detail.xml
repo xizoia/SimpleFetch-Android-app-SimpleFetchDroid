@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Design 3 请求详情弹窗：圆角窗口 + 竖排长条按钮（与确认弹窗同风格） -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/md3_dialog_surface"
+    android:elevation="6dp"
+    android:paddingStart="24dp"
+    android:paddingEnd="24dp"
+    android:paddingTop="24dp"
+    android:paddingBottom="20dp">
+
+    <!-- 标题（MD3 headlineSmall） -->
+    <TextView
+        android:id="@+id/dlg_req_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/request_detail_title"
+        android:textColor="@color/md_on_surface"
+        android:textSize="24sp"
+        android:textStyle="bold"
+        android:fontFamily="sans-serif-medium" />
+
+    <!-- 状态行：彩色徽标 + 方法 + SSE 标记 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/dlg_req_status_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textSize="11sp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:paddingTop="3dp"
+            android:paddingBottom="3dp"
+            android:background="@drawable/chip_bg" />
+
+        <TextView
+            android:id="@+id/dlg_req_method"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:textSize="13sp"
+            android:typeface="monospace"
+            android:textColor="@color/md_on_surface" />
+
+        <TextView
+            android:id="@+id/dlg_req_sse"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="@string/request_detail_sse"
+            android:textSize="11sp"
+            android:textColor="@color/md_primary"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- 详情区 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/request_detail_url"
+            android:textSize="12sp"
+            android:textColor="@color/md_on_surface_variant"
+            android:letterSpacing="0.04" />
+
+        <TextView
+            android:id="@+id/dlg_req_url"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textSize="13sp"
+            android:typeface="monospace"
+            android:textColor="@color/md_on_surface"
+            android:textIsSelectable="true"
+            android:autoLink="web"
+            android:linksClickable="true"
+            android:breakStrategy="simple"
+            android:hyphenationFrequency="none" />
+
+        <TextView
+            android:id="@+id/dlg_req_meta"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="@string/request_detail_pkg"
+            android:textSize="12sp"
+            android:textColor="@color/md_on_surface_variant"
+            android:letterSpacing="0.04" />
+
+        <TextView
+            android:id="@+id/dlg_req_pkg"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textSize="13sp"
+            android:textColor="@color/md_on_surface" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="@string/request_detail_time"
+            android:textSize="12sp"
+            android:textColor="@color/md_on_surface_variant"
+            android:letterSpacing="0.04" />
+
+        <TextView
+            android:id="@+id/dlg_req_time"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textSize="13sp"
+            android:textColor="@color/md_on_surface" />
+    </LinearLayout>
+
+    <!-- 按钮区：竖排全宽长条（与连接弹窗一致） -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
+        android:orientation="vertical">
+
+        <Button
+            android:id="@+id/dlg_req_copy"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:background="@drawable/btn_filled"
+            android:textColor="@color/md_on_primary"
+            android:textSize="15sp"
+            android:textAllCaps="false"
+            android:text="@string/request_detail_copy" />
+
+        <Button
+            android:id="@+id/dlg_req_close"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:layout_marginTop="4dp"
+            android:background="?android:attr/selectableItemBackground"
+            android:textColor="@color/md_on_surface_variant"
+            android:textSize="15sp"
+            android:textAllCaps="false"
+            android:text="@string/cancel" />
+    </LinearLayout>
+</LinearLayout>

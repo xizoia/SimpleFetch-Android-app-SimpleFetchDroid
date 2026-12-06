@@ -47,9 +47,10 @@ public class KeepAliveService extends Service {
     private final Runnable selfCheck = new Runnable() {
         @Override
         public void run() {
-            DeviceSession s = MainActivity.getStaticSession();
-            if (s == null || !s.isAuthed()) {
-                Log.i(TAG, "会话已结束，停止保活服务");
+            // 多设备：只要还有一台在线就继续保活
+            java.util.List<MainActivity.DeviceEntry> entries = MainActivity.getConnectedEntries();
+            if (entries.isEmpty()) {
+                Log.i(TAG, "所有会话已结束，停止保活服务");
                 stopSelf();
                 return;
             }
@@ -136,18 +137,24 @@ public class KeepAliveService extends Service {
                 .build();
     }
 
-    /** 刷新通知栏：连接状态 + 总请求 / 成功 / 失败。 */
+    /** 刷新通知栏：多设备连接数 + 汇总请求 / 成功 / 失败。 */
     private void updateNotification() {
-        DeviceSession s = MainActivity.getStaticSession();
-        SfBridge br = MainActivity.getStaticBridge();
-        boolean authed = s != null && s.isAuthed();
-        String name = MainActivity.getStaticName();
-        long total = br != null ? br.getTotalRequests() : 0;
-        long ok = br != null ? br.getOkRequests() : 0;
-        long fail = br != null ? br.getFailedRequests() : 0;
+        java.util.List<MainActivity.DeviceEntry> entries = MainActivity.getConnectedEntries();
+        long total = 0, ok = 0, fail = 0;
+        String firstName = null;
+        for (MainActivity.DeviceEntry e : entries) {
+            if (e.bridge != null) {
+                total += e.bridge.getTotalRequests();
+                ok += e.bridge.getOkRequests();
+                fail += e.bridge.getFailedRequests();
+            }
+            if (firstName == null) firstName = e.name;
+        }
         String title, text;
-        if (authed) {
-            title = "已连接 · " + (name == null || name.isEmpty() ? "设备" : name);
+        if (!entries.isEmpty()) {
+            title = entries.size() > 1
+                    ? "已连接 " + entries.size() + " 台设备"
+                    : "已连接 · " + (firstName == null || firstName.isEmpty() ? "设备" : firstName);
             text = String.format(Locale.getDefault(), "总请求 %d · 成功 %d · 失败 %d", total, ok, fail);
         } else {
             title = "SimpleFetchDroid";
