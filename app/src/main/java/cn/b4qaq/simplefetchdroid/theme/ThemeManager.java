@@ -92,7 +92,16 @@ public final class ThemeManager {
             if (!path.isEmpty()) {
                 File f = new File(path);
                 int blur = p.getThemeBlur(), dim = p.getThemeDim();
-                Log.i(TAG, "applyBackground view=" + root.getResources().getResourceEntryName(root.getId())
+                String viewTag;
+                try {
+                    int vid = root.getId();
+                    viewTag = (vid == android.view.View.NO_ID) ? "no-id"
+                            : root.getResources().getResourceEntryName(vid);
+                } catch (Exception ignored) {
+                    // 动态生成或无效的 id 无法反查资源名，日志降级为十六进制，绝不影响页面
+                    viewTag = "view#" + Integer.toHexString(root.getId());
+                }
+                Log.i(TAG, "applyBackground view=" + viewTag
                         + " mode=custom path=" + path
                         + " exists=" + f.exists() + " len=" + f.length()
                         + " blur=" + blur + " dim=" + dim);

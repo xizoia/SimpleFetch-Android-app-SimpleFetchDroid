@@ -83,6 +83,67 @@
                 android:layout_marginStart="12dp" />
         </LinearLayout>
 
+        <!-- 连接传输方式：BLE GATT / 经典蓝牙 SPP -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/card_bg"
+            android:tag="card"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/set_transport_mode"
+                android:textColor="@color/md_on_surface"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/set_transport_desc"
+                android:textColor="@color/md_on_surface_variant"
+                android:textSize="12sp"
+                android:lineSpacingExtra="3dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_transport_auto"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/set_transport_auto"
+                    style="@style/Widget.SFD.Button.Outlined" />
+
+                <Button
+                    android:id="@+id/btn_transport_spp"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
+                    android:text="@string/set_transport_spp"
+                    style="@style/Widget.SFD.Button.Outlined" />
+
+                <Button
+                    android:id="@+id/btn_transport_ble"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
+                    android:text="@string/set_transport_ble"
+                    style="@style/Widget.SFD.Button.Outlined" />
+            </LinearLayout>
+        </LinearLayout>
+
         <!-- 自定义重连参数 -->
         <LinearLayout
             android:layout_width="match_parent"

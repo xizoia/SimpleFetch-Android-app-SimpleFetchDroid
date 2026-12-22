@@ -9,6 +9,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import cn.b4qaq.simplefetchdroid.ble.BleClient;
+import cn.b4qaq.simplefetchdroid.ble.Transport;
+import cn.b4qaq.simplefetchdroid.canopus.CanopusClient;
+import cn.b4qaq.simplefetchdroid.canopus.CpcProtocol;
 import cn.b4qaq.simplefetchdroid.crypto.CryptoUtil;
 import cn.b4qaq.simplefetchdroid.frame.V2Frame;
 import cn.b4qaq.simplefetchdroid.proto.Wear;
@@ -35,7 +38,7 @@ public class DeviceSession implements BleClient.Listener {
 
     private static final String COMPANION_NAME = "SimpleFetchDroid";
 
-    private final BleClient ble;
+    private final Transport transport;
     private volatile Listener listener;
     private final String authKeyHex;
 
@@ -46,6 +49,10 @@ public class DeviceSession implements BleClient.Listener {
 
     private volatile State state = State.DISCONNECTED;
     private final AtomicInteger seqCounter = new AtomicInteger(0);
+    // v1.5.200：通知 uid 递增盐 + key→uid 映射。每次推送生成全新 uid 让设备端当作新提醒；
+    // REMOVE 时用映射取回上次该 key 的 uid 精确移除。
+    private final AtomicInteger notifySalt = new AtomicInteger(0);
+    private final java.util.Map<String, Long> notifyUidMap = new java.util.concurrent.ConcurrentHashMap<>();
 
     // 认证材料
     private byte[] phoneNonce;
@@ -54,6 +61,9 @@ public class DeviceSession implements BleClient.Listener {
     private byte[] decNonce = new byte[0];
     private byte[] encNonce = new byte[0];
     private boolean authed = false;
+
+    /** Canopus(CPC2) 客户端：认证成功后创建，走完整字节通道 0x43。 */
+    private volatile CanopusClient canopus;
 
     // 各快应用指纹缓存（发消息需要 basic_info.fingerprint）
     private final java.util.Map<String, byte[]> fingerprints = new java.util.concurrent.ConcurrentHashMap<>();
@@ -65,13 +75,35 @@ public class DeviceSession implements BleClient.Listener {
     private volatile CompletableFuture<Integer> massPrepareFuture;
     /** 安装结果闩：ThirdpartyApp(id=2) / WatchFace(id=5) 的 ReportInstallResult。 */
     private volatile CompletableFuture<Integer> installResultFuture;
+    /** 查询闩：设备状态/电量（System id=1）回包 payload。 */
+    private volatile CompletableFuture<byte[]> deviceStatusFuture;
+    /** 查询闩：设备信息（System id=2）回包 payload。 */
+    private volatile CompletableFuture<byte[]> deviceInfoFuture;
+    /** 查询闩：存储信息（System id=62）回包 payload。 */
+    private volatile CompletableFuture<byte[]> storageInfoFuture;
+    /** 查询闩：表盘列表（WatchFace id=0）回包 payload。 */
+    private volatile CompletableFuture<byte[]> watchfaceListFuture;
+
+    /** 删除表盘应答闩（WatchFace id=2，WatchFace.success field4）。 */
+    private volatile CompletableFuture<byte[]> removeWatchfaceFuture;
+
+    /** 应用列表查询闩（ThirdpartyApp id=0）。 */
+    private volatile CompletableFuture<List<Wear.AppItem>> appListFuture;
     /** 等待期间收到的包诊断（type/id/field/hex），超时带回便于定位。 */
     private final StringBuilder installDiag = new StringBuilder();
 
-    public DeviceSession(BleClient ble, Listener listener, String authKeyHex) {
-        this.ble = ble;
+    public DeviceSession(Transport transport, Listener listener, String authKeyHex) {
+        this.transport = transport;
         this.listener = listener;
         this.authKeyHex = authKeyHex;
+    }
+
+    /** 当前底层传输方式（BLE / SPP）。 */
+    public String transportKind() { return transport == null ? "BLE" : transport.kind(); }
+
+    /** 当前会话使用的 AuthKey（hex），供设备信息页展示。 */
+    public String getAuthKeyHex() {
+        return authKeyHex == null ? "" : authKeyHex;
     }
 
     // ==================== BleClient.Listener ====================
@@ -103,7 +135,7 @@ public class DeviceSession implements BleClient.Listener {
     }
 
     private void sendSessionRequest() {
-        ble.sendFrame(V2Frame.encodeSessionConfig(0, V2Frame.SC_OPCODE_START_SESSION_REQUEST));
+        transport.sendFrame(V2Frame.encodeSessionConfig(0, V2Frame.SC_OPCODE_START_SESSION_REQUEST));
     }
 
     @Override
@@ -125,11 +157,18 @@ public class DeviceSession implements BleClient.Listener {
      */
     public void onBleDisconnected() {
         authed = false;
+        if (canopus != null) {
+            canopus.dispose();
+            canopus = null;
+        }
         setState(State.DISCONNECTED);
         // 断开时立即完成所有等待闩（-1），避免安装流程挂起到超时
         completeFuture(installPrepareFuture, -1, "prepare");
         completeFuture(massPrepareFuture, -1, "mass");
         completeFuture(installResultFuture, -1, "result");
+        // 管理类查询闩：断开时用 null/空值解除阻塞
+        if (removeWatchfaceFuture != null && !removeWatchfaceFuture.isDone()) removeWatchfaceFuture.complete(null);
+        if (appListFuture != null && !appListFuture.isDone()) appListFuture.complete(new java.util.ArrayList<>());
     }
 
     @Override
@@ -169,6 +208,41 @@ public class DeviceSession implements BleClient.Listener {
         handleProtobuf(raw);
     }
 
+    /** 完整字节通道路由：Canopus(0x43) 的加密 L2 包交给 CPC2 客户端。 */
+    @Override
+    public void onDataRaw(int rawChannel, int opcode, byte[] payload) {
+        if (rawChannel == V2Frame.CH_CANOPUS && canopus != null) {
+            byte[] raw;
+            try {
+                // Canopus L2 用 writeEnc(2)：AES-CTR 解密（key 作 IV，与 PB 通道一致）
+                raw = (opcode == V2Frame.OP_ENCRYPTED && decKey.length == 16)
+                        ? CryptoUtil.aesCtr(decKey, payload, false)
+                        : payload;
+            } catch (Exception e) {
+                log("Canopus 解密失败: " + e.getMessage());
+                return;
+            }
+            canopus.onFrame(raw);
+            return;
+        }
+        // 其它通道回落默认（等价于原 onData(rawChannel & 0xf, ...)）
+        BleClient.Listener.super.onDataRaw(rawChannel, opcode, payload);
+    }
+
+    /** 认证成功后创建 Canopus 客户端。 */
+    private void initCanopus() {
+        if (canopus != null) return;
+        try {
+            canopus = new CanopusClient(
+                    frame -> transport.sendFrame(frame),
+                    encKey, decKey, seqCounter,
+                    line -> log(line));
+            log("Canopus 客户端已就绪");
+        } catch (Exception e) {
+            log("Canopus 初始化失败: " + e.getMessage());
+        }
+    }
+
     @Override
     public void onError(String stage, String message) {
         log("错误[" + stage + "]: " + message);
@@ -201,12 +275,32 @@ public class DeviceSession implements BleClient.Listener {
                 + " payload=" + (p.payload == null ? "null" : hexHead(p.payload)));
 
         switch (p.type) {
+            case Wear.T_SYSTEM: {
+                // 设备状态/电量回包：System(id=1).device_status(field2)
+                if (p.id == Wear.SYS_GET_DEVICE_STATUS && p.payload != null) {
+                    CompletableFuture<byte[]> f = deviceStatusFuture;
+                    if (f != null && !f.isDone()) f.complete(p.payload);
+                }
+                // 设备信息回包：System(id=2).device_info(field3)
+                if (p.id == Wear.SYS_GET_DEVICE_INFO && p.payload != null) {
+                    CompletableFuture<byte[]> f = deviceInfoFuture;
+                    if (f != null && !f.isDone()) f.complete(p.payload);
+                }
+                // 存储信息回包：System(id=62).storage_info(field44)
+                if (p.id == Wear.SYS_GET_STORAGE_INFO && p.payload != null) {
+                    CompletableFuture<byte[]> f = storageInfoFuture;
+                    if (f != null && !f.isDone()) f.complete(p.payload);
+                }
+                return;
+            }
             case Wear.T_ACCOUNT: {
                 if (p.payloadField != 3 || p.payload == null) return;
                 Wear.AuthDeviceVerify v = Wear.parseAccount(p.payload);
                 if (v.isConfirm) {
                     if (v.confirmResult) {
                         authed = true;
+                        // 初始化 Canopus 客户端（复用会话密钥与全局 seq 流）
+                        initCanopus();
                         setState(State.AUTHED);
                         log("认证成功 ✓ 设备已就绪");
                         listener.onAuthResult(true, "认证成功");
@@ -234,6 +328,8 @@ public class DeviceSession implements BleClient.Listener {
                                 fingerprints.put(a.packageName, a.fingerprint);
                             }
                         }
+                        CompletableFuture<List<Wear.AppItem>> af = appListFuture;
+                        if (af != null && !af.isDone()) af.complete(items);
                         listener.onAppList(items);
                     }
 
@@ -274,6 +370,18 @@ public class DeviceSession implements BleClient.Listener {
                 return;
             }
             case cn.b4qaq.simplefetchdroid.install.InstallConsts.T_WATCH_FACE: {
+                // 表盘列表查询（id=0）：WatchFace.watch_face_list(field1) → 查询闩
+                if (p.id == Wear.WF_GET_INSTALLED_LIST && p.payload != null) {
+                    CompletableFuture<byte[]> f = watchfaceListFuture;
+                    if (f != null && !f.isDone()) f.complete(p.payload);
+                    return;
+                }
+                // 删除表盘应答（id=2）：WatchFace.success(field4) → 删除闩
+                if (p.id == Wear.WF_REMOVE_WATCH_FACE && p.payload != null) {
+                    CompletableFuture<byte[]> f = removeWatchfaceFuture;
+                    if (f != null && !f.isDone()) f.complete(p.payload);
+                    return;
+                }
                 // 表盘安装响应（type=4，校准值）：准备状态 field5 直接枚举 / 安装结果 field7→code
                 if (p.payload == null) return;
                 int status = Wear.parseWatchFacePrepareStatus(p.payload);
@@ -329,7 +437,7 @@ public class DeviceSession implements BleClient.Listener {
             if (!java.util.Arrays.equals(expect, v.deviceSign)) {
                 listener.onAuthResult(false, "HMAC 校验失败：AuthKey 不正确");
                 log("AuthKey 校验失败");
-                ble.disconnect();
+                transport.disconnect();
                 return;
             }
 
@@ -400,7 +508,7 @@ public class DeviceSession implements BleClient.Listener {
             return;
         }
         byte[] enc = CryptoUtil.aesCtr(encKey, plainBlock, true);
-        ble.sendFrame(V2Frame.encodeDataEncrypted(seqCounter.getAndIncrement(), V2Frame.CH_DATA, enc));
+        transport.sendFrame(V2Frame.encodeDataEncrypted(seqCounter.getAndIncrement(), V2Frame.CH_DATA, enc));
     }
 
     /** 等待安装结果码（需先 beginResultAwait）；超时返回 -1。 */
@@ -450,6 +558,193 @@ public class DeviceSession implements BleClient.Listener {
         sendEncryptedIfAuthed(Wear.buildGetAppList());
     }
 
+    /**
+     * 查询设备电量（同步等待）。返回百分比，失败返回 -1。
+     * 注意：必须在主线程之外调用。
+     */
+    public int queryBatteryInfo(long timeoutMs) {
+        if (!authed) return -1;
+        deviceStatusFuture = new CompletableFuture<>();
+        sendEncryptedIfAuthed(Wear.buildGetDeviceStatus());
+        try {
+            byte[] payload = deviceStatusFuture.get(timeoutMs, TimeUnit.MILLISECONDS);
+            Wear.BatteryInfo info = Wear.parseDeviceStatus(payload);
+            return info == null ? -1 : info.capacity;
+        } catch (Exception e) {
+            log("设备电量查询超时/失败: " + e.getClass().getSimpleName());
+            return -1;
+        }
+    }
+
+    /**
+     * 查询设备信息（同步等待）。返回序列号/型号/固件等，失败返回 null。
+     * 注意：必须在主线程之外调用（内部 future.get 会阻塞）。
+     */
+    public Wear.DeviceInfo queryDeviceInfo(long timeoutMs) {
+        if (!authed) return null;
+        deviceInfoFuture = new CompletableFuture<>();
+        sendEncryptedIfAuthed(Wear.buildGetDeviceInfo());
+        log("已发送设备信息查询");
+        try {
+            byte[] payload = deviceInfoFuture.get(timeoutMs, TimeUnit.MILLISECONDS);
+            return Wear.parseDeviceInfo(payload);
+        } catch (Exception e) {
+            log("设备信息查询超时/失败: " + e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    /**
+     * 查询存储信息（同步等待）。返回 used/total（字节），失败返回 null。
+     * 注意：必须在主线程之外调用（内部 future.get 会阻塞）。
+     */
+    public Wear.StorageInfo queryStorageInfo(long timeoutMs) {
+        if (!authed) return null;
+        storageInfoFuture = new CompletableFuture<>();
+        sendEncryptedIfAuthed(Wear.buildGetStorageInfo());
+        log("已发送存储信息查询");
+        try {
+            byte[] payload = storageInfoFuture.get(timeoutMs, TimeUnit.MILLISECONDS);
+            return Wear.parseStorageInfo(payload);
+        } catch (Exception e) {
+            log("存储信息查询超时/失败: " + e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    /**
+     * 查询已安装表盘列表（同步等待）。失败返回空列表。
+     * 注意：必须在主线程之外调用。
+     */
+    public java.util.List<Wear.WatchfaceItem> queryWatchfaceList(long timeoutMs) {
+        java.util.List<Wear.WatchfaceItem> empty = new java.util.ArrayList<>();
+        if (!authed) return empty;
+        watchfaceListFuture = new CompletableFuture<>();
+        sendEncryptedIfAuthed(Wear.buildGetWatchfaceList());
+        log("已发送表盘列表查询");
+        try {
+            byte[] payload = watchfaceListFuture.get(timeoutMs, TimeUnit.MILLISECONDS);
+            java.util.List<Wear.WatchfaceItem> list = Wear.parseWatchfaceList(payload);
+            return list == null ? empty : list;
+        } catch (Exception e) {
+            log("表盘列表查询超时/失败: " + e.getClass().getSimpleName());
+            return empty;
+        }
+    }
+
+    /**
+     * 切换当前表盘（单向发送，不等应答）。返回是否已发送。
+     */
+    public boolean setWatchface(String watchfaceId) {
+        if (!authed || watchfaceId == null || watchfaceId.isEmpty()) return false;
+        sendEncryptedIfAuthed(Wear.buildSetWatchface(watchfaceId));
+        log("已发送切换表盘: " + watchfaceId);
+        return true;
+    }
+
+    /**
+     * 删除表盘（同步等待应答）。返回 true=手表确认删除，false=拒绝/超时。
+     * 注意：必须在主线程之外调用。
+     */
+    public boolean removeWatchface(String watchfaceId, long timeoutMs) {
+        if (!authed || watchfaceId == null || watchfaceId.isEmpty()) return false;
+        removeWatchfaceFuture = new CompletableFuture<>();
+        sendEncryptedIfAuthed(Wear.buildRemoveWatchface(watchfaceId));
+        log("已发送删除表盘: " + watchfaceId);
+        try {
+            byte[] payload = removeWatchfaceFuture.get(timeoutMs, TimeUnit.MILLISECONDS);
+            Boolean ok = Wear.parseWatchfaceRemoveSuccess(payload);
+            return ok != null && ok;
+        } catch (Exception e) {
+            log("删除表盘超时/失败: " + e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /**
+     * 卸载快应用（单向发送，不等应答）。指纹取自己安装列表缓存。返回是否已发送。
+     */
+    public boolean uninstallQuickApp(String pkg) {
+        if (!authed || pkg == null || pkg.isEmpty()) return false;
+        byte[] fp = fingerprints.getOrDefault(pkg, new byte[0]);
+        sendEncryptedIfAuthed(Wear.buildUninstallQuickApp(pkg, fp));
+        log("已发送卸载快应用: " + pkg);
+        return true;
+    }
+
+    /**
+     * 查询已安装快应用列表（同步等待）。失败返回空列表。
+     * 注意：必须在主线程之外调用。
+     */
+    public List<Wear.AppItem> queryAppList(long timeoutMs) {
+        List<Wear.AppItem> empty = new java.util.ArrayList<>();
+        if (!authed) return empty;
+        appListFuture = new CompletableFuture<>();
+        sendEncryptedIfAuthed(Wear.buildGetAppList());
+        try {
+            List<Wear.AppItem> list = appListFuture.get(timeoutMs, TimeUnit.MILLISECONDS);
+            return list == null ? empty : list;
+        } catch (Exception e) {
+            log("应用列表查询超时/失败: " + e.getClass().getSimpleName());
+            return empty;
+        }
+    }
+
+    // ==================== Canopus 模块管理 ====================
+
+    /** 设备是否支持 Canopus（已认证且客户端就绪）。 */
+    public boolean canopusAvailable() {
+        return authed && canopus != null;
+    }
+
+    /** 查询模块列表（同步）。失败抛 CanopusException；必须在主线程之外调用。 */
+    public List<CpcProtocol.ModuleInfo> queryModules(long timeoutMs) {
+        CanopusClient c = requireCanopus();
+        CpcProtocol.DeviceInfo info = c.queryDeviceInfo(timeoutMs);
+        return c.listModules(info, timeoutMs);
+    }
+
+    /** 启用/禁用模块（同步）。 */
+    public void setModuleEnabled(String moduleId, boolean enabled, long timeoutMs) {
+        requireCanopus().setModuleEnabled(moduleId, enabled, timeoutMs);
+    }
+
+    /** 卸载模块（同步）。 */
+    public void removeModule(String moduleId, long timeoutMs) {
+        requireCanopus().removeModule(moduleId, timeoutMs);
+    }
+
+    /** 安装 Canopus 模块包（tar bytes）。返回是否 rebootRequired。 */
+    public boolean installCanopusModule(byte[] pkgBytes, CanopusClient.Progress cb) {
+        CanopusClient c = requireCanopus();
+        // 先取设备 targetId 再解析包（artifact 必须匹配）
+        CpcProtocol.DeviceInfo info = c.queryDeviceInfo(10000);
+        String targetId = info.targetId;
+        if (targetId == null || targetId.isEmpty()) {
+            throw new CanopusClient.CanopusException("canopus_target_missing", "Canopus 未提供 targetId");
+        }
+        cn.b4qaq.simplefetchdroid.canopus.CanopusPackageParser.Package pkg =
+                cn.b4qaq.simplefetchdroid.canopus.CanopusPackageParser.parse(pkgBytes, targetId);
+        return c.install(pkg, cb, 10000);
+    }
+
+    /** 安装 Corona 资源包（zip bytes）。 */
+    public void installCoronaPack(byte[] zip, CanopusClient.Progress cb) {
+        requireCanopus().installResourcePack(zip, cb);
+    }
+
+    /** 暴露 Canopus 客户端（供安装页注册连接监听等高级用法）。 */
+    public CanopusClient canopusClient() {
+        return requireCanopus();
+    }
+
+    private CanopusClient requireCanopus() {
+        if (!authed || canopus == null) {
+            throw new CanopusClient.CanopusException("no_device", "设备未连接或未认证");
+        }
+        return canopus;
+    }
+
     /** 启动快应用（默认 uri=/index）。 */
     public void launchApp(String pkg, String uri) {
         byte[] fp = fingerprints.getOrDefault(pkg, new byte[0]);
@@ -472,13 +767,55 @@ public class DeviceSession implements BleClient.Listener {
     }
 
     public void disconnect() {
-        ble.disconnect();
+        transport.disconnect();
+    }
+
+    // ==================== 通知同步 ====================
+
+    /**
+     * 推送一条手机通知到手表（单向，无设备回执）。未认证时静默丢弃并返回 false。
+     * 必须在已认证会话上调用；可从通知监听服务线程安全地调用（内部仅加锁无关的字段读写）。
+     */
+    public boolean pushNotification(String key, String appId, String appName,
+                                    String title, String body, long timestampMs) {
+        if (!authed || encKey.length != 16) return false;
+        java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyyMMdd'T'HHmmss",
+                java.util.Locale.US);
+        String date = sdf.format(new java.util.Date(timestampMs <= 0 ? System.currentTimeMillis() : timestampMs));
+        // v1.5.200：每次推送都生成全新 uid（递增盐），解决同一 key 恒定 uid 导致设备端不提醒。
+        // uint32 无符号范围内循环，避免溢出为负数。
+        int salt = notifySalt.incrementAndGet() & 0x7FFFFFFF;
+        long uid = Wear.notifyUidUnsigned(key, salt);
+        byte[] pb = Wear.buildAddNotification(key, appId, appName, title, body, date, uid);
+        if (pb.length > 16 * 1024) {
+            log("通知超过 16KiB，已丢弃: " + appName);
+            android.util.Log.w("NotifSync", "通知超过 16KiB 丢弃: " + appName);
+            return false;
+        }
+        sendEncryptedIfAuthed(pb);
+        // 记录该 key 对应的 uid，供后续 REMOVE 精确匹配。
+        notifyUidMap.put(key, uid);
+        String line = "已推送通知: " + appName + " / " + title
+                + " [uid=" + uid + ", " + pb.length + "B]";
+        log(line);
+        android.util.Log.i("NotifSync", line);
+        return true;
+    }
+
+    /** 移除一条已推送的通知（单向）。使用上次该 key 推送时的 uid 精确匹配。 */
+    public boolean removeNotification(String key, String appId) {
+        if (!authed || encKey.length != 16) return false;
+        Long remembered = notifyUidMap.remove(key);
+        long uid = remembered != null ? remembered : Wear.notifyUidUnsigned(key, 0L);
+        sendEncryptedIfAuthed(Wear.buildRemoveNotification(key, appId, uid));
+        log("已移除通知: " + appId);
+        return true;
     }
 
     // ==================== 发送辅助 ====================
 
     private void sendPlain(byte[] protobuf) {
-        ble.sendFrame(V2Frame.encodeDataPlain(seqCounter.getAndIncrement(), V2Frame.CH_PROTOBUF, protobuf));
+        transport.sendFrame(V2Frame.encodeDataPlain(seqCounter.getAndIncrement(), V2Frame.CH_PROTOBUF, protobuf));
     }
 
     private void sendEncryptedIfAuthed(byte[] protobuf) {
@@ -487,7 +824,7 @@ public class DeviceSession implements BleClient.Listener {
             return;
         }
         byte[] encrypted = CryptoUtil.aesCtr(encKey, protobuf, true);
-        ble.sendFrame(V2Frame.encodeDataEncrypted(seqCounter.getAndIncrement(), V2Frame.CH_PROTOBUF, encrypted));
+        transport.sendFrame(V2Frame.encodeDataEncrypted(seqCounter.getAndIncrement(), V2Frame.CH_PROTOBUF, encrypted));
     }
 
     private void setState(State s) {

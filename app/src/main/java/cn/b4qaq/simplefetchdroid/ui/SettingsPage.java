@@ -1,6 +1,7 @@
 package cn.b4qaq.simplefetchdroid.ui;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.net.Uri;
@@ -157,6 +158,8 @@ public class SettingsPage {
         swAutoBridge.setThumbTintList(sl);
         swAutoBridge.setTrackTintList(sl);
 
+        setupTransportMode();
+
         // 「点击闪退（测试）」：连续点击 3 次才触发崩溃，验证闪退日志是否被记录
         root.findViewById(R.id.btn_crash_test).setOnClickListener(v -> {
             crashTestClicks++;
@@ -178,6 +181,41 @@ public class SettingsPage {
 
         // 页面自身换肤（系统栏由 MainActivity 统一设置）
         applySettingsTheme();
+    }
+
+    /** 连接传输方式：自动 / 优先 SPP / 仅 BLE。 */
+    private void setupTransportMode() {
+        final Button[] btns = {
+                root.findViewById(R.id.btn_transport_auto),
+                root.findViewById(R.id.btn_transport_spp),
+                root.findViewById(R.id.btn_transport_ble)
+        };
+        final String[] modes = {"auto", "spp", "ble"};
+        final int[] labels = {
+                R.string.set_transport_auto, R.string.set_transport_spp, R.string.set_transport_ble
+        };
+        Runnable refresh = () -> {
+            String cur = prefs.getTransportMode();
+            for (int i = 0; i < btns.length; i++) {
+                if (btns[i] != null) {
+                    btns[i].setText((cur.equals(modes[i]) ? "✓ " : "") + act.getString(labels[i]));
+                }
+            }
+        };
+        for (int i = 0; i < btns.length; i++) {
+            final String mode = modes[i];
+            final int labelRes = labels[i];
+            final Button btn = btns[i];
+            if (btn != null) {
+                btn.setOnClickListener(v -> {
+                    prefs.setTransportMode(mode);
+                    refresh.run();
+                    Toast.makeText(act, "连接传输方式已设为：" + act.getString(labelRes)
+                            + "（下次连接生效）", Toast.LENGTH_SHORT).show();
+                });
+            }
+        }
+        refresh.run();
     }
 
     /** 关于页连续点击「应用开发：小周」7 次（2 秒内）解锁开发者模式开关；状态持久化。 */
@@ -404,9 +442,18 @@ public class SettingsPage {
     private void setupUiStyle() {
         refreshStyleSelection();
         root.findViewById(R.id.opt_style_classic).setOnClickListener(v -> {
-            prefs.setUiStyle(Prefs.UI_STYLE_CLASSIC);
-            refreshStyleSelection();
-            if (onThemeChanged != null) onThemeChanged.run();
+            // 已是经典则无需提示；从倾斜几何切回经典需二次确认（经典 UI 显示问题较多）
+            if (!prefs.isObliqueStyle()) return;
+            new AlertDialog.Builder(act)
+                    .setTitle(R.string.set_style_classic_warn_title)
+                    .setMessage(R.string.set_style_classic_warn_msg)
+                    .setPositiveButton(R.string.set_style_confirm, (d, w) -> {
+                        prefs.setUiStyle(Prefs.UI_STYLE_CLASSIC);
+                        refreshStyleSelection();
+                        if (onThemeChanged != null) onThemeChanged.run();
+                    })
+                    .setNegativeButton(R.string.set_style_cancel, null)
+                    .show();
         });
         root.findViewById(R.id.opt_style_oblique).setOnClickListener(v -> {
             prefs.setUiStyle(Prefs.UI_STYLE_OBLIQUE);

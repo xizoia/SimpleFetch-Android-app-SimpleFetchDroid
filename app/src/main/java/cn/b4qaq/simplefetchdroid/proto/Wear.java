@@ -15,7 +15,63 @@ public final class Wear {
 
     // ===== WearPacket.Type =====
     public static final int T_ACCOUNT = 1;
+    public static final int T_SYSTEM = 2;          // System（存储信息/设备信息）
+    public static final int T_WATCH_FACE = 4;      // WatchFace（表盘列表/安装）
+    public static final int T_NOTIFICATION = 7;    // Notification（手机通知同步）
     public static final int T_THIRDPARTY_APP = 20;
+
+    // ===== Notification.NotificationID + oneof payload field =====
+    public static final int NOTIFY_ADD = 0;        // ADD_NOTIFY
+    public static final int NOTIFY_REMOVE = 1;     // REMOVE_NOTIFY
+    public static final int F_NOTIFICATION_DATA = 1;       // Notification.data (NotifyData)
+    public static final int F_NOTIFICATION_ID = 2;         // Notification.id (NotifyId)
+    // NotifyData fields（proto: wear_notification.proto）
+    public static final int F_ND_APP_ID = 1;
+    public static final int F_ND_APP_NAME = 2;
+    public static final int F_ND_TITLE = 3;
+    public static final int F_ND_SUB_TITLE = 4;
+    public static final int F_ND_TEXT = 5;
+    public static final int F_ND_DATE = 6;
+    public static final int F_ND_UID = 7;
+    public static final int F_ND_APP_GROUP = 9;
+    public static final int F_ND_CALL_NUMBER = 10;
+    public static final int F_ND_SUPPORT_REPLY = 11;
+    public static final int F_ND_KEY = 12;
+    public static final int F_ND_SUPPORT_OPEN = 13;
+    // NotifyId fields
+    public static final int F_NI_UID = 1;
+    public static final int F_NI_APP_ID = 2;
+    public static final int F_NI_APP_GROUP = 3;
+    public static final int F_NI_KEY = 4;
+
+    // ===== System.SystemID =====
+    public static final int SYS_GET_DEVICE_STATUS = 1;    // System.GetDeviceStatus（电量）
+    public static final int SYS_GET_DEVICE_INFO = 2;      // System.GetDeviceInfo
+    public static final int SYS_GET_STORAGE_INFO = 62;
+    // System oneof payload field
+    public static final int F_SYSTEM_DEVICE_STATUS = 2;   // System.device_status
+    public static final int F_SYSTEM_DEVICE_INFO = 3;     // System.device_info
+    public static final int F_SYSTEM_STORAGE_INFO = 44;   // System.storage_info
+    // StorageInfo fields
+    public static final int F_STORAGE_USED = 1;           // uint64
+    public static final int F_STORAGE_TOTAL = 2;          // uint64
+
+    // ===== WatchFace.WatchFaceID =====
+    public static final int WF_GET_INSTALLED_LIST = 0;
+    public static final int WF_SET_WATCH_FACE = 1;        // 切换当前表盘（单向）
+    public static final int WF_REMOVE_WATCH_FACE = 2;     // 删除表盘（应答 success）
+    // WatchFace oneof payload field
+    public static final int F_WF_ID = 2;                  // WatchFace.id (string)
+    public static final int F_WF_SUCCESS = 4;             // WatchFace.success (bool，删除应答)
+    public static final int F_WF_WATCH_FACE_LIST = 1;     // WatchFace.watch_face_list
+    // WatchFaceItem.List field
+    public static final int F_WFL_LIST = 1;               // repeated WatchFaceItem
+    // WatchFaceItem fields
+    public static final int F_WFI_ID = 1;                 // string
+    public static final int F_WFI_NAME = 2;               // string
+    public static final int F_WFI_IS_CURRENT = 3;         // bool
+    public static final int F_WFI_CAN_REMOVE = 4;         // bool
+    public static final int F_WFI_VERSION_CODE = 5;       // uint64
 
     // ===== Account.AccountId =====
     public static final int AID_AUTH_VERIFY = 26;
@@ -82,6 +138,163 @@ public final class Wear {
     /** 请求快应用安装列表：ThirdpartyApp(id=0)，payload 为空。 */
     public static byte[] buildGetAppList() {
         return wearPacket(T_THIRDPARTY_APP, APP_GET_INSTALLED_LIST, -1, null);
+    }
+
+    /** 已安装表盘列表：WearPacket{type=4, id=0, watch_face(field6)=WatchFace{}}。 */
+    public static byte[] buildGetWatchfaceList() {
+        return wearPacket(T_WATCH_FACE, WF_GET_INSTALLED_LIST, 6, new byte[0]);
+    }
+
+    /**
+     * 切换当前表盘：WearPacket{type=4, id=1, watch_face(field6)=WatchFace{id(field2)=表盘ID}}。
+     * 单向发送，不等应答（与 OronBox setWatchface 一致）。
+     */
+    public static byte[] buildSetWatchface(String watchfaceId) {
+        byte[] wf = new ProtoWriter()
+                .writeStringField(F_WF_ID, watchfaceId == null ? "" : watchfaceId)
+                .toBytes();
+        return wearPacket(T_WATCH_FACE, WF_SET_WATCH_FACE, 6, wf);
+    }
+
+    /**
+     * 删除表盘：WearPacket{type=4, id=2, watch_face(field6)=WatchFace{id(field2)=表盘ID}}。
+     * 应答为 WatchFace.success(field4)，由 parseWatchfaceRemoveSuccess 解析。
+     */
+    public static byte[] buildRemoveWatchface(String watchfaceId) {
+        byte[] wf = new ProtoWriter()
+                .writeStringField(F_WF_ID, watchfaceId == null ? "" : watchfaceId)
+                .toBytes();
+        return wearPacket(T_WATCH_FACE, WF_REMOVE_WATCH_FACE, 6, wf);
+    }
+
+    /**
+     * 卸载快应用：WearPacket{type=20, id=3, thirdparty_app(field22)=ThirdpartyApp{basic_info(field5)=BasicInfo}}。
+     * 单向发送（与 OronBox uninstallApp 一致）。packageName/fingerprint 来自已安装列表。
+     */
+    public static byte[] buildUninstallQuickApp(String pkg, byte[] fingerprint) {
+        byte[] basic = basicInfo(pkg, fingerprint);
+        byte[] tp = new ProtoWriter()
+                .writeBytesField(5, basic)   // ThirdpartyApp.basic_info
+                .toBytes();
+        return wearPacket(T_THIRDPARTY_APP, APP_REMOVE_APP, 22, tp);
+    }
+
+    /** 设备状态（电量）：WearPacket{type=2, id=1, system(field4)=System{}}。 */
+    public static byte[] buildGetDeviceStatus() {
+        return wearPacket(T_SYSTEM, SYS_GET_DEVICE_STATUS, 4, new byte[0]);
+    }
+
+    /** 设备信息：WearPacket{type=2, id=2, system(field4)=System{}}。 */
+    public static byte[] buildGetDeviceInfo() {
+        return wearPacket(T_SYSTEM, SYS_GET_DEVICE_INFO, 4, new byte[0]);
+    }
+
+    /** 存储信息：WearPacket{type=2, id=62, system(field4)=System{}}。 */
+    public static byte[] buildGetStorageInfo() {
+        return wearPacket(T_SYSTEM, SYS_GET_STORAGE_INFO, 4, new byte[0]);
+    }
+
+    // ==================== 通知同步（手机通知 → 手表）====================
+    // 协议来源：OronBox wear_notification.proto（AGPL-3.0 附加署名条款）
+    // WearPacket{type=7, id=0/1, notification(field9)=Notification{data|id}}
+
+    /** 稳定 uid：sha256("phone:"+key) 前 4 字节小端，保证同一通知跨 posted/removed 一致。 */
+    public static int notifyUid(String key) {
+        return (int) notifyUidUnsigned(key, 0L);
+    }
+
+    /**
+     * 生成 uint32 通知 uid（以无符号 long 返回，范围 0..0xFFFFFFFF）。
+     *
+     * v1.5.200 关键修复：uid 只由 key 决定会导致同一会话/同一条通知更新时 uid 恒定，
+     * 设备端（第三方同步器）把相同 uid 的 ADD 包当成"同一条通知的更新"而不重新提醒，
+     * 表现为"应用消息收不到、测试消息（key 带时间戳每次不同）能收到"。
+     * 这里加入 salt：调用方传入递增盐值，使同一 key 的每次推送都得到全新 uid，
+     * 设备端即当作新通知正常提醒。盐为 0 时退化为旧行为（兼容 REMOVE 兜底）。
+     */
+    public static long notifyUidUnsigned(String key, long salt) {
+        if (key == null) key = "";
+        String src = "phone:" + key + (salt != 0L ? ("#" + salt) : "");
+        byte[] digest;
+        try {
+            digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(src.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            digest = src.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        }
+        return ((digest[0] & 0xffL)
+                | ((digest[1] & 0xffL) << 8)
+                | ((digest[2] & 0xffL) << 16)
+                | ((digest[3] & 0xffL) << 24)) & 0xFFFFFFFFL;
+    }
+
+    private static String notifyDate(java.util.Calendar c) {
+        java.text.DecimalFormat df = new java.text.DecimalFormat("00");
+        return String.valueOf(c.get(java.util.Calendar.YEAR))
+                + df.format(c.get(java.util.Calendar.MONTH) + 1)
+                + df.format(c.get(java.util.Calendar.DAY_OF_MONTH)) + "T"
+                + df.format(c.get(java.util.Calendar.HOUR_OF_DAY))
+                + df.format(c.get(java.util.Calendar.MINUTE))
+                + df.format(c.get(java.util.Calendar.SECOND));
+    }
+
+    private static String nn(String s) {
+        return s == null ? "" : s;
+    }
+
+    /**
+     * 推送手机通知：WearPacket{type=7, id=0, notification.data=NotifyData}。
+     * @param key 通知 key（用于生成稳定 uid 与移除匹配）
+     * @param appId 包名 / app_id
+     * @param appName 应用显示名
+     * @param title 标题
+     * @param body 正文
+     * @param date 时间戳字符串（yyyyMMddTHHmmss）；为空则取当前时间
+     */
+    public static byte[] buildAddNotification(String key, String appId, String appName,
+                                              String title, String body, String date, long uid) {
+        // v1.5.200：uid 由调用方生成（每次推送都不同），解决同一 key 恒定 uid 导致设备端不提醒的问题。
+        // uid 必须是 uint32 无符号值（0..0xFFFFFFFF），由 notifyUidUnsigned 保证。
+        // v1.5.199：严格对齐 OronBox 手机通知路径 XiaomiPluginNotification.phone()。
+        // 该路径构造的 NotifyId 只有 uid/appId/key，**不设 appGroup**；
+        // 之前把整条通知 key（如 "0|com.tencent.mobileqq|123|null|0"）写进 app_group，
+        // 设备端会当作通知分组 ID，导致通知被折叠/覆盖/不显示（表现为时有时无）。
+        // 同时补上 support_reply=false / support_open=false（OronBox 均显式写 false）。
+        byte[] data = new ProtoWriter()
+                .writeStringField(F_ND_APP_ID, nn(appId))
+                .writeStringField(F_ND_APP_NAME, nn(appName))
+                .writeStringField(F_ND_TITLE, nn(title))
+                .writeStringField(F_ND_SUB_TITLE, "")
+                .writeStringField(F_ND_TEXT, nn(body))
+                .writeStringField(F_ND_DATE, date == null || date.isEmpty()
+                        ? notifyDate(java.util.Calendar.getInstance()) : date)
+                .writeVarintFieldAlways(F_ND_UID, uid)
+                .writeStringField(F_ND_CALL_NUMBER, "")
+                .writeVarintFieldAlways(F_ND_SUPPORT_REPLY, 0)
+                .writeVarintFieldAlways(F_ND_SUPPORT_OPEN, 0)
+                .writeStringField(F_ND_KEY, nn(key))
+                .toBytes();
+        byte[] notification = new ProtoWriter()
+                .writeBytesField(F_NOTIFICATION_DATA, data)
+                .toBytes();
+        return wearPacket(T_NOTIFICATION, NOTIFY_ADD, 9, notification);
+    }
+
+    /**
+     * 移除手机通知：WearPacket{type=7, id=1, notification.id=NotifyId}。
+     */
+    public static byte[] buildRemoveNotification(String key, String appId, long uid) {
+        // v1.5.200：uid 由调用方传入，必须与对应 ADD 包使用同一个 uid，才能精确移除。
+        // v1.5.199：与 ADD 包一致，手机通知路径不写 app_group（对齐 OronBox phone()）。
+        byte[] id = new ProtoWriter()
+                .writeVarintFieldAlways(F_NI_UID, uid)
+                .writeStringField(F_NI_APP_ID, nn(appId))
+                .writeStringField(F_NI_KEY, nn(key))
+                .toBytes();
+        byte[] notification = new ProtoWriter()
+                .writeBytesField(F_NOTIFICATION_ID, id)
+                .toBytes();
+        return wearPacket(T_NOTIFICATION, NOTIFY_REMOVE, 9, notification);
     }
 
     /** 启动快应用：ThirdpartyApp(id=4).LaunchInfo{basic_info, uri} */
@@ -494,5 +707,226 @@ public final class Wear {
         } catch (Exception ignored) {
         }
         return -1;
+    }
+
+    // ==================== 存储信息 / 表盘列表 解析 ====================
+
+    /** 设备电量（百分比）。 */
+    public static class BatteryInfo {
+        public int capacity;
+    }
+
+    /**
+     * 解析 System.device_status（field2）中的电量：
+     * System{ field2=DeviceStatus{ field1=Battery{ field1=capacity } } }
+     */
+    public static BatteryInfo parseDeviceStatus(byte[] systemBytes) {
+        try {
+            ProtoReader r = new ProtoReader(systemBytes);
+            byte[] statusBytes = null;
+            while (r.hasMore()) {
+                int f = r.readTag();
+                if (f == F_SYSTEM_DEVICE_STATUS && r.lastWireType == 2) {
+                    statusBytes = r.readBytes();
+                    break;
+                } else r.skipValue();
+            }
+            if (statusBytes == null) statusBytes = systemBytes;
+            ProtoReader s = new ProtoReader(statusBytes);
+            byte[] batteryBytes = null;
+            while (s.hasMore()) {
+                int f = s.readTag();
+                if (f == 1 && s.lastWireType == 2) { batteryBytes = s.readBytes(); break; }
+                else s.skipValue();
+            }
+            if (batteryBytes == null) return null;
+            BatteryInfo info = new BatteryInfo();
+            ProtoReader b = new ProtoReader(batteryBytes);
+            while (b.hasMore()) {
+                int f = b.readTag();
+                if (f == 1 && b.lastWireType == 0) info.capacity = (int) b.readVarint();
+                else b.skipValue();
+            }
+            return info;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 设备信息：序列号/型号/固件/IMEI/内部产品标识。 */
+    public static class DeviceInfo {
+        public String serialNumber;
+        public String firmwareVersion;
+        public String imei;
+        public String model;
+        public String productDevice;
+    }
+
+    /**
+     * 解析 System.device_info（field3）：
+     * System{ field3 = DeviceInfo{ field1=serial, field2=fw, field3=imei, field4=model, field5=product } }
+     * 兼容设备把 DeviceInfo 直接放在传入 bytes 当前层的情况。
+     */
+    public static DeviceInfo parseDeviceInfo(byte[] systemBytes) {
+        try {
+            ProtoReader r = new ProtoReader(systemBytes);
+            while (r.hasMore()) {
+                int f = r.readTag();
+                if (f == F_SYSTEM_DEVICE_INFO && r.lastWireType == 2) {
+                    return parseDeviceInfoFields(r.readBytes());
+                } else r.skipValue();
+            }
+            // 兼容：传入的已经是 DeviceInfo 本身
+            return parseDeviceInfoFields(systemBytes);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static DeviceInfo parseDeviceInfoFields(byte[] bytes) {
+        DeviceInfo info = new DeviceInfo();
+        ProtoReader r = new ProtoReader(bytes);
+        while (r.hasMore()) {
+            int f = r.readTag();
+            if (r.lastWireType != 2) { r.skipValue(); continue; }
+            switch (f) {
+                case 1: info.serialNumber = r.readString(); break;
+                case 2: info.firmwareVersion = r.readString(); break;
+                case 3: info.imei = r.readString(); break;
+                case 4: info.model = r.readString(); break;
+                case 5: info.productDevice = r.readString(); break;
+                default: r.skipValue();
+            }
+        }
+        return info;
+    }
+
+    /** 存储信息：used/total（字节）。参数 systemBytes 为 System oneof 的原始 payload。 */
+    public static class StorageInfo {
+        public long used;
+        public long total;
+    }
+
+    /**
+     * 解析 System.storage_info（field44）：
+     * System{ field44 = StorageInfo{ field1=used, field2=total } }
+     * 兼容设备把 StorageInfo 直接放在传入 bytes 当前层的情况。
+     */
+    public static StorageInfo parseStorageInfo(byte[] systemBytes) {
+        try {
+            ProtoReader r = new ProtoReader(systemBytes);
+            while (r.hasMore()) {
+                int f = r.readTag();
+                if (f == F_SYSTEM_STORAGE_INFO && r.lastWireType == 2) {
+                    return parseStorageInfoFields(r.readBytes());
+                } else r.skipValue();
+            }
+            // 兼容：传入的已经是 StorageInfo 本身
+            return parseStorageInfoFields(systemBytes);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static StorageInfo parseStorageInfoFields(byte[] bytes) {
+        StorageInfo info = new StorageInfo();
+        ProtoReader r = new ProtoReader(bytes);
+        while (r.hasMore()) {
+            int f = r.readTag();
+            if (f == F_STORAGE_USED && r.lastWireType == 0) info.used = r.readVarint();
+            else if (f == F_STORAGE_TOTAL && r.lastWireType == 0) info.total = r.readVarint();
+            else r.skipValue();
+        }
+        return info;
+    }
+
+    /**
+     * 解析删除表盘应答：WatchFace.success(field4, bool)。
+     * 入参为 WatchFace oneof 原始 payload。无 success 字段返回 null。
+     */
+    public static Boolean parseWatchfaceRemoveSuccess(byte[] watchFaceBytes) {
+        if (watchFaceBytes == null) return null;
+        ProtoReader r = new ProtoReader(watchFaceBytes);
+        while (r.hasMore()) {
+            int f = r.readTag();
+            if (f == F_WF_SUCCESS && r.lastWireType == 0) {
+                return r.readVarint() != 0;
+            }
+            r.skipValue();
+        }
+        return null;
+    }
+
+    /** 已安装表盘项。 */
+    public static class WatchfaceItem {
+        public String id;
+        public String name;
+        public boolean current;
+        public boolean canRemove;
+        public long versionCode;
+    }
+
+    /**
+     * 解析表盘列表。入参 watchFaceBytes 为 WatchFace oneof 的原始 payload：
+     * WatchFace{ field1=WatchFaceItem.List{ field1=repeated WatchFaceItem{...} } }
+     */
+    public static java.util.List<WatchfaceItem> parseWatchfaceList(byte[] watchFaceBytes) {
+        java.util.List<WatchfaceItem> out = new java.util.ArrayList<>();
+        try {
+            ProtoReader wf = new ProtoReader(watchFaceBytes);
+            byte[] listBytes = null;
+            while (wf.hasMore()) {
+                int f = wf.readTag();
+                if (f == F_WF_WATCH_FACE_LIST && wf.lastWireType == 2) {
+                    listBytes = wf.readBytes();
+                    break;
+                } else wf.skipValue();
+            }
+            if (listBytes == null) return out;
+            ProtoReader lr = new ProtoReader(listBytes);
+            while (lr.hasMore()) {
+                int lf = lr.readTag();
+                if (lf == F_WFL_LIST && lr.lastWireType == 2) {
+                    WatchfaceItem item = parseWatchfaceItem(lr.readBytes());
+                    if (item != null) out.add(item);
+                } else lr.skipValue();
+            }
+        } catch (Exception e) {
+            // 解析失败返回已解析部分
+        }
+        return out;
+    }
+
+    private static WatchfaceItem parseWatchfaceItem(byte[] bytes) {
+        WatchfaceItem item = new WatchfaceItem();
+        ProtoReader r = new ProtoReader(bytes);
+        while (r.hasMore()) {
+            int f = r.readTag();
+            switch (f) {
+                case F_WFI_ID:
+                    if (r.lastWireType == 2) item.id = r.readString();
+                    else r.skipValue();
+                    break;
+                case F_WFI_NAME:
+                    if (r.lastWireType == 2) item.name = r.readString();
+                    else r.skipValue();
+                    break;
+                case F_WFI_IS_CURRENT:
+                    if (r.lastWireType == 0) item.current = r.readVarint() != 0;
+                    else r.skipValue();
+                    break;
+                case F_WFI_CAN_REMOVE:
+                    if (r.lastWireType == 0) item.canRemove = r.readVarint() != 0;
+                    else r.skipValue();
+                    break;
+                case F_WFI_VERSION_CODE:
+                    if (r.lastWireType == 0) item.versionCode = r.readVarint();
+                    else r.skipValue();
+                    break;
+                default:
+                    r.skipValue();
+            }
+        }
+        return item;
     }
 }

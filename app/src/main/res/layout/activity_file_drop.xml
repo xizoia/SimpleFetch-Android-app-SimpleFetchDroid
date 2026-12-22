@@ -1,0 +1,353 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 开发者模式 · 文件发送到手环（file_drop）：通过 CanopusConnect 把文件分块发到手环 file_drop 模块，
+     落盘到 /data/Filetransfer/。纯黑开发者风格（与全屏日志一致），不随主题换肤。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/file_drop_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/log_fs_bg"
+    android:fitsSystemWindows="true">
+
+    <!-- 顶栏：返回 + 标题 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="12dp"
+        android:paddingEnd="16dp">
+
+        <Button
+            android:id="@+id/file_drop_back"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="@string/back"
+            android:textColor="@color/log_fs_text"
+            android:textSize="13sp"
+            android:background="@drawable/btn_fs_dark" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="12dp"
+            android:text="@string/file_drop_title"
+            android:textColor="@color/log_fs_text"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="20dp"
+        android:clipToPadding="false">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- 说明 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="14dp"
+                android:text="@string/file_drop_desc"
+                android:textColor="@color/log_fs_dim"
+                android:textSize="12sp"
+                android:lineSpacingExtra="3dp" />
+
+            <!-- 目标设备卡片（点击切换） -->
+            <TextView
+                android:id="@+id/file_drop_device"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/log_fs_card_bg"
+                android:padding="14dp"
+                android:textColor="@color/log_fs_text"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <!-- 连接状态 -->
+            <TextView
+                android:id="@+id/file_drop_state"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/log_fs_card_bg"
+                android:padding="12dp"
+                android:textColor="@color/log_fs_dim"
+                android:textSize="13sp" />
+
+            <!-- 本地文件 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:text="@string/file_drop_file_label"
+                android:textColor="@color/log_fs_text"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/file_drop_pick"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/file_drop_pick"
+                android:textColor="@color/log_fs_text"
+                android:textSize="13sp"
+                android:background="@drawable/btn_fs_dark" />
+
+            <TextView
+                android:id="@+id/file_drop_file_info"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="@string/file_drop_no_file"
+                android:textColor="@color/log_fs_dim"
+                android:textSize="12sp" />
+
+            <!-- 分块预览（帧数 / 每帧字节 / 落盘目录） -->
+            <TextView
+                android:id="@+id/file_drop_preview"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:textColor="@color/md_primary"
+                android:textSize="12sp"
+                android:fontFamily="monospace" />
+
+            <!-- 传输模式（可靠 / 极速） -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:text="@string/file_drop_mode_label"
+                android:textColor="@color/log_fs_text"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/file_drop_mode"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/file_drop_mode_reliable"
+                android:textColor="@android:color/white"
+                android:textSize="12sp"
+                android:background="@drawable/btn_filled" />
+
+            <!-- 速度档位（慢 / 中 / 快） -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="@string/file_drop_speed_label"
+                android:textColor="@color/log_fs_text"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/file_drop_speed_slow"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/file_drop_speed_slow"
+                    android:textColor="@color/log_fs_dim"
+                    android:textSize="12sp"
+                    android:background="@drawable/btn_fs_dark" />
+
+                <Button
+                    android:id="@+id/file_drop_speed_medium"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginEnd="6dp"
+                    android:text="@string/file_drop_speed_medium"
+                    android:textColor="@color/log_fs_dim"
+                    android:textSize="12sp"
+                    android:background="@drawable/btn_fs_dark" />
+
+                <Button
+                    android:id="@+id/file_drop_speed_fast"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/file_drop_speed_fast"
+                    android:textColor="@android:color/white"
+                    android:textSize="12sp"
+                    android:background="@drawable/btn_filled" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="@string/file_drop_speed_hint"
+                android:textColor="@color/log_fs_dim"
+                android:textSize="11sp"
+                android:lineSpacingExtra="2dp" />
+
+            <!-- 进度区 -->
+            <LinearLayout
+                android:id="@+id/file_drop_progress_area"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/file_drop_progress_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:textColor="@color/log_fs_text"
+                    android:textSize="13sp" />
+
+                <ProgressBar
+                    android:id="@+id/file_drop_progress_bar"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="10dp"
+                    android:layout_marginTop="8dp"
+                    android:max="100" />
+            </LinearLayout>
+
+            <!-- 开始发送 / 中止 -->
+            <Button
+                android:id="@+id/file_drop_start"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:text="@string/file_drop_start"
+                android:textColor="@android:color/white"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:background="@drawable/btn_filled" />
+
+            <Button
+                android:id="@+id/file_drop_abort"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/file_drop_abort"
+                android:textColor="@color/log_fs_text"
+                android:textSize="13sp"
+                android:background="@drawable/btn_fs_dark"
+                android:visibility="gone" />
+
+            <!-- 删除手环上的文件 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="22dp"
+                android:text="@string/file_drop_delete_label"
+                android:textColor="@color/log_fs_text"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <EditText
+                android:id="@+id/file_drop_delete_name"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/log_cmd_input_bg"
+                android:hint="@string/file_drop_delete_name_hint"
+                android:inputType="text"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp"
+                android:singleLine="true"
+                android:textColor="@color/log_fs_text"
+                android:textColorHint="@color/log_fs_dim"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/file_drop_delete_btn"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/file_drop_delete_btn"
+                android:textColor="@color/log_fs_text"
+                android:textSize="13sp"
+                android:background="@drawable/btn_fs_dark" />
+
+            <!-- 传输日志：与「请求&日志」页一致的可滚动终端卡片 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/section_log"
+                    android:textColor="@color/log_fs_text"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/file_drop_copy_log"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingStart="12dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="12dp"
+                    android:paddingBottom="6dp"
+                    android:text="@string/log_copy_all"
+                    android:textColor="@color/log_fs_text"
+                    android:textSize="11sp"
+                    android:background="@drawable/btn_fs_dark" />
+            </LinearLayout>
+
+            <ScrollView
+                android:id="@+id/file_drop_log_scroll"
+                android:layout_width="match_parent"
+                android:layout_height="220dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/log_bg"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:paddingTop="12dp"
+                android:paddingBottom="14dp">
+
+                <TextView
+                    android:id="@+id/file_drop_log"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:textColor="@color/md_log_text"
+                    android:textIsSelectable="true"
+                    android:textSize="11sp"
+                    android:lineSpacingExtra="2dp" />
+            </ScrollView>
+
+            <!-- 长按日志文字可选择复制，或点「复制全部」一键复制 -->
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

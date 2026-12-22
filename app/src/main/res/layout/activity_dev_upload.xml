@@ -1,0 +1,245 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 开发者模式 · 任意文件上传页：选择本地任意文件 + 指定设备端任意目录，走 Eternal UPLOAD_FILE 协议分片上传。
+     纯黑开发者风格（与全屏日志一致），不随主题换肤。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/dev_upload_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/log_fs_bg"
+    android:fitsSystemWindows="true">
+
+    <!-- 顶栏：返回 + 标题 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="12dp"
+        android:paddingEnd="16dp">
+
+        <Button
+            android:id="@+id/dev_upload_back"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="@string/back"
+            android:textColor="@color/log_fs_text"
+            android:textSize="13sp"
+            android:background="@drawable/btn_fs_dark" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="12dp"
+            android:text="@string/dev_upload_title"
+            android:textColor="@color/log_fs_text"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="20dp"
+        android:clipToPadding="false">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- 说明 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="14dp"
+                android:text="@string/dev_upload_desc"
+                android:textColor="@color/log_fs_dim"
+                android:textSize="12sp"
+                android:lineSpacingExtra="3dp" />
+
+            <!-- 目标设备卡片（点击切换） -->
+            <TextView
+                android:id="@+id/dev_upload_device"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/log_fs_card_bg"
+                android:padding="14dp"
+                android:textColor="@color/log_fs_text"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <!-- 连接状态 -->
+            <TextView
+                android:id="@+id/dev_upload_state"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/log_fs_card_bg"
+                android:padding="12dp"
+                android:textColor="@color/log_fs_dim"
+                android:textSize="13sp" />
+
+            <!-- 本地文件 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:text="@string/dev_upload_file_label"
+                android:textColor="@color/log_fs_text"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/dev_upload_pick"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/dev_upload_pick"
+                android:textColor="@color/log_fs_text"
+                android:textSize="13sp"
+                android:background="@drawable/btn_fs_dark" />
+
+            <TextView
+                android:id="@+id/dev_upload_file_info"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="@string/dev_upload_no_file"
+                android:textColor="@color/log_fs_dim"
+                android:textSize="12sp" />
+
+            <!-- 目标目录 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:text="@string/dev_upload_dir_label"
+                android:textColor="@color/log_fs_text"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <EditText
+                android:id="@+id/dev_upload_dir"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/log_cmd_input_bg"
+                android:hint="@string/dev_upload_dir_hint"
+                android:text="@string/dev_upload_dir_default"
+                android:textColor="@color/log_fs_text"
+                android:textColorHint="@color/log_fs_dim"
+                android:inputType="textUri"
+                android:singleLine="true"
+                android:maxLines="1"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:textSize="13sp" />
+
+            <!-- 目标文件名（可选，默认取源文件） -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="@string/dev_upload_name_label"
+                android:textColor="@color/log_fs_text"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <EditText
+                android:id="@+id/dev_upload_name"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/log_cmd_input_bg"
+                android:hint="@string/dev_upload_name_hint"
+                android:textColor="@color/log_fs_text"
+                android:textColorHint="@color/log_fs_dim"
+                android:inputType="text"
+                android:singleLine="true"
+                android:maxLines="1"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:textSize="13sp" />
+
+            <!-- 完整目标路径预览 -->
+            <TextView
+                android:id="@+id/dev_upload_uri_preview"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textColor="@color/md_primary"
+                android:textSize="12sp"
+                android:fontFamily="monospace" />
+
+            <!-- 进度区 -->
+            <LinearLayout
+                android:id="@+id/dev_upload_progress_area"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/dev_upload_progress_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:textColor="@color/log_fs_text"
+                    android:textSize="13sp" />
+
+                <ProgressBar
+                    android:id="@+id/dev_upload_progress_bar"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="10dp"
+                    android:layout_marginTop="8dp"
+                    android:max="100" />
+            </LinearLayout>
+
+            <!-- 开始上传 / 取消 -->
+            <Button
+                android:id="@+id/dev_upload_start"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:text="@string/dev_upload_start"
+                android:textColor="@android:color/white"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:background="@drawable/btn_filled" />
+
+            <Button
+                android:id="@+id/dev_upload_cancel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/eternal_bg_cancel"
+                android:textColor="@color/log_fs_text"
+                android:textSize="13sp"
+                android:background="@drawable/btn_fs_dark"
+                android:visibility="gone" />
+
+            <!-- 传输日志 -->
+            <TextView
+                android:id="@+id/dev_upload_log"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:fontFamily="monospace"
+                android:textColor="@color/log_fs_text"
+                android:textSize="11sp"
+                android:lineSpacingExtra="2dp" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

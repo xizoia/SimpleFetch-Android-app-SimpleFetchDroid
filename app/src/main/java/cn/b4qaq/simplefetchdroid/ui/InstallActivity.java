@@ -23,6 +23,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import cn.b4qaq.simplefetchdroid.R;
+import cn.b4qaq.simplefetchdroid.canopus.CanopusClient;
 import cn.b4qaq.simplefetchdroid.device.DeviceSession;
 import cn.b4qaq.simplefetchdroid.install.ResourceInstaller;
 import cn.b4qaq.simplefetchdroid.store.Prefs;
@@ -60,13 +61,43 @@ public class InstallActivity extends BaseActivity {
 
     /** 队列项：内容在选择时读入内存，避免安装阶段 SAF URI 失效。 */
     private static final class QueueItem {
+        static final int TYPE_AUTO = 0;      // 普通快应用/表盘（走 ResourceInstaller）
+        static final int TYPE_CANOPUS = 1;   // Canopus 模块包（tar + manifest.json）
+        static final int TYPE_CORONA = 2;    // Corona 资源包（zip + corona.json）
+
         final Uri uri;
         final String name;
         final byte[] data;
+        final int type;
         QueueItem(Uri uri, String name, byte[] data) {
+            this(uri, name, data, detectType(data));
+        }
+        QueueItem(Uri uri, String name, byte[] data, int type) {
             this.uri = uri;
             this.name = name;
             this.data = data;
+            this.type = type;
+        }
+        /** 按内容探测包类型。 */
+        private static int detectType(byte[] d) {
+            if (d == null) return TYPE_AUTO;
+            // Canopus 模块包：tar ustar 魔数
+            if (d.length >= 262 && "ustar".equals(new String(d, 257, 5,
+                    java.nio.charset.StandardCharsets.US_ASCII))) {
+                return TYPE_CANOPUS;
+            }
+            // Corona 资源包：zip 且含 corona.json（用解析器探测）
+            if (cn.b4qaq.simplefetchdroid.canopus.CoronaPackage.inspect(d) != null) {
+                return TYPE_CORONA;
+            }
+            return TYPE_AUTO;
+        }
+        String typeLabel() {
+            switch (type) {
+                case TYPE_CANOPUS: return "Canopus模块";
+                case TYPE_CORONA: return "Corona资源包";
+                default: return "快应用/表盘";
+            }
         }
     }
 
@@ -436,7 +467,7 @@ public class InstallActivity extends BaseActivity {
 
         // 第一行：序号 + 文件名 + 大小
         TextView label = new TextView(this);
-        label.setText((idx + 1) + ". " + item.name + "  (" + item.data.length + " B)");
+        label.setText((idx + 1) + ". " + item.name + "  [" + item.typeLabel() + ", " + item.data.length + " B]");
         label.setTextColor(getColor(R.color.md_on_surface));
         label.setTextSize(12);
         label.setMaxLines(2);
@@ -565,29 +596,70 @@ public class InstallActivity extends BaseActivity {
             final boolean[] ok = {false};
             final AtomicBoolean abort = new AtomicBoolean(false);
             currentAbort = abort;
-            ResourceInstaller.install(session, item.name, item.data,
-                    new ResourceInstaller.Callback() {
-                        @Override public void log(String line) { uiLog(line); }
-                        @Override public void progress(int percent) {
-                            main.post(() -> {
-                                if (isActivityAlive()) {
-                                    progressText.setText(Math.max(0, Math.min(100, percent)) + "%");
-                                }
-                            });
+
+            if (item.type == QueueItem.TYPE_CANOPUS || item.type == QueueItem.TYPE_CORONA) {
+                // Canopus 模块 / Corona 资源包：走 CPC2 协议（同步阻塞，本线程已是后台线程）
+                uiLog("检测到 " + item.typeLabel() + "，走 Canopus CPC2 通道");
+                if (!session.canopusAvailable()) {
+                    uiLog("✗ 设备不支持 Canopus 或未认证");
+                    ok[0] = false;
+                    latch.countDown();
+                } else {
+                    CanopusClient.Progress cb = value -> {
+                        int pct = (int) Math.round(value * 100);
+                        if (isActivityAlive()) main.post(() -> {
+                            if (isActivityAlive()) progressText.setText(Math.max(0, Math.min(100, pct)) + "%");
+                        });
+                    };
+                    try {
+                        if (item.type == QueueItem.TYPE_CANOPUS) {
+                            boolean reboot = session.installCanopusModule(item.data, cb);
+                            uiLog("✓ 模块安装成功" + (reboot ? "（设备将重启）" : ""));
+                        } else {
+                            session.installCoronaPack(item.data, cb);
+                            uiLog("✓ Corona 资源包安装成功");
                         }
-                        @Override public void done(boolean success, String message) {
-                            ok[0] = success;
-                            latch.countDown(); // 先放行后台线程，再更新 UI
-                            main.post(() -> {
-                                if (isActivityAlive()) {
-                                    appendLog((success ? "✓ " : "✗ ") + message);
-                                    Toast.makeText(InstallActivity.this,
-                                            (index + 1) + "/" + total + " " + message,
-                                            Toast.LENGTH_SHORT).show();
-                                }
-                            });
+                        ok[0] = true;
+                    } catch (Throwable e) {
+                        uiLog("✗ Canopus 安装失败: " + e.getMessage());
+                        ok[0] = false;
+                    }
+                    main.post(() -> {
+                        if (isActivityAlive()) {
+                            appendLog((ok[0] ? "✓ " : "✗ ") + item.name + " " + item.typeLabel());
+                            Toast.makeText(InstallActivity.this,
+                                    (index + 1) + "/" + total + " " + (ok[0] ? "安装成功" : "安装失败"),
+                                    Toast.LENGTH_SHORT).show();
                         }
-                    }, abort, sendDelayMs);
+                    });
+                    latch.countDown();
+                }
+            } else {
+                // 普通快应用 / 表盘：原 AstroBox 安装协议
+                ResourceInstaller.install(session, item.name, item.data,
+                        new ResourceInstaller.Callback() {
+                            @Override public void log(String line) { uiLog(line); }
+                            @Override public void progress(int percent) {
+                                main.post(() -> {
+                                    if (isActivityAlive()) {
+                                        progressText.setText(Math.max(0, Math.min(100, percent)) + "%");
+                                    }
+                                });
+                            }
+                            @Override public void done(boolean success, String message) {
+                                ok[0] = success;
+                                latch.countDown(); // 先放行后台线程，再更新 UI
+                                main.post(() -> {
+                                    if (isActivityAlive()) {
+                                        appendLog((success ? "✓ " : "✗ ") + message);
+                                        Toast.makeText(InstallActivity.this,
+                                                (index + 1) + "/" + total + " " + message,
+                                                Toast.LENGTH_SHORT).show();
+                                    }
+                                });
+                            }
+                        }, abort, sendDelayMs);
+            }
 
             // 等待本项安装结束（done 回调必然 countDown，不会永久阻塞）
             try {

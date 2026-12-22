@@ -162,5 +162,17 @@
                 android:text="@string/log_cmd_send"
                 android:textSize="12sp" />
         </LinearLayout>
+
+        <!-- 开发者模式专属：任意文件上传（Eternal UPLOAD_FILE 协议） -->
+        <Button
+            android:id="@+id/btn_log_dev_upload"
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:layout_marginTop="2dp"
+            android:minHeight="0dp"
+            android:background="@drawable/btn_fs_dark"
+            android:textColor="@color/log_fs_text"
+            android:text="@string/dev_upload_entry"
+            android:textSize="12sp" />
     </LinearLayout>
 </LinearLayout>

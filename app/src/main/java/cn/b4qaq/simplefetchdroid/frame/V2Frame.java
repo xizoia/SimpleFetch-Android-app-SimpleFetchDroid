@@ -29,6 +29,8 @@ public final class V2Frame {
     public static final int CH_ACTIVITY = 5;
     /** 网络数据通道：载荷为原始 IPv4 包（明文，不经 AES 加密）。参考 AstroBox network_stack。 */
     public static final int CH_NETWORK = 7;
+    /** Canopus(CPC2) 业务通道：注意这是完整字节 0x43，不是 4bit 通道号。 */
+    public static final int CH_CANOPUS = 0x43;
 
     public static final int OP_PLAINTEXT = 1;
     public static final int OP_ENCRYPTED = 2;
@@ -80,6 +82,19 @@ public final class V2Frame {
         return frame(TYPE_DATA, seq, payload);
     }
 
+    /**
+     * 编码数据包（完整字节通道，用于 Canopus 0x43 这类 >15 的通道）。
+     * 与 {@link #encodeDataEncrypted(int, int, byte[])} 的区别：channel 不截断为 4bit，
+     * 而是写入完整字节。OronBox L2Packet.toBytes() 即 [channel(1B)][opcode(1B)][payload]。
+     */
+    public static byte[] encodeDataEncryptedFullChannel(int seq, int channel, byte[] encrypted) {
+        byte[] payload = new byte[2 + encrypted.length];
+        payload[0] = (byte) (channel & 0xff);
+        payload[1] = (byte) OP_ENCRYPTED;
+        System.arraycopy(encrypted, 0, payload, 2, encrypted.length);
+        return frame(TYPE_DATA, seq, payload);
+    }
+
     private static byte[] frame(int type, int seq, byte[] payload) {
         ByteBuffer buf = ByteBuffer.allocate(8 + payload.length).order(ByteOrder.LITTLE_ENDIAN);
         buf.put(PREAMBLE);
@@ -96,9 +111,10 @@ public final class V2Frame {
     public static class Decoded {
         public int type;
         public int seq;
-        public int opcode;   // SessionConfig opcode 或 Data opcode
-        public int channel;  // Data 包信道
-        public byte[] data;  // Data 包载荷（未解密）
+        public int opcode;      // SessionConfig opcode 或 Data opcode
+        public int channel;     // Data 包信道（兼容旧逻辑：低 4bit）
+        public int rawChannel;  // Data 包信道完整字节（Canopus 0x43 等 >15 通道用）
+        public byte[] data;     // Data 包载荷（未解密）
     }
 
     /**
@@ -133,6 +149,7 @@ public final class V2Frame {
             case TYPE_DATA: {
                 if (payload.length >= 2) {
                     d.channel = payload[0] & 0xf;
+                    d.rawChannel = payload[0] & 0xff;
                     d.opcode = payload[1] & 0xff;
                     d.data = new byte[payload.length - 2];
                     System.arraycopy(payload, 2, d.data, 0, d.data.length);

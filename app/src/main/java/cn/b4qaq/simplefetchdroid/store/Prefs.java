@@ -31,6 +31,19 @@ public final class Prefs {
     }
 
 
+    /**
+     * 连接传输方式：auto（已系统配对优先 SPP，否则 BLE，BLE 失败自动回退 SPP）、
+     * spp（优先 SPP，含系统配对）、ble（仅 BLE GATT）。默认 auto。
+     */
+    public void setTransportMode(String mode) {
+        sp.edit().putString("transport_mode", mode == null ? "auto" : mode).apply();
+    }
+
+    public String getTransportMode() {
+        String m = sp.getString("transport_mode", "auto");
+        return (m == null || (!m.equals("auto") && !m.equals("spp") && !m.equals("ble"))) ? "auto" : m;
+    }
+
     /** 自动重连设备：设备意外断开后自动重新发起连接（最多 3 次）。 */
     public void setAutoReconnectEnabled(boolean on) {
         sp.edit().putBoolean("auto_reconnect", on).apply();
@@ -74,18 +87,19 @@ public final class Prefs {
 
     // ============ 切换主题：UI 风格（经典圆角 / 倾斜几何） ============
 
-    /** UI 风格·经典圆角（默认，原 HyperOS / MIUIX 观感）。 */
+    /** UI 风格·经典圆角（原 HyperOS / MIUIX 观感，显示问题较多，不推荐）。 */
     public static final String UI_STYLE_CLASSIC = "classic";
-    /** UI 风格·倾斜几何（Oblique UI：深色基底 + 切角卡片 + 斜切按钮 + 四色强调）。 */
+    /** UI 风格·倾斜几何（Oblique UI：深色基底 + 切角卡片 + 斜切按钮 + 四色强调，默认主 UI）。 */
     public static final String UI_STYLE_OBLIQUE = "oblique";
 
-    /** UI 风格：classic=经典圆角（默认），oblique=倾斜几何。 */
+    /** UI 风格：oblique=倾斜几何（默认主 UI），classic=经典圆角。 */
     public void setUiStyle(String style) {
-        sp.edit().putString("ui_style", style == null ? UI_STYLE_CLASSIC : style).apply();
+        sp.edit().putString("ui_style", style == null ? UI_STYLE_OBLIQUE : style).apply();
     }
 
     public String getUiStyle() {
-        return sp.getString("ui_style", UI_STYLE_CLASSIC);
+        // 未设置过时默认倾斜几何（主 UI）；老用户若已保存 classic 则尊重其选择
+        return sp.getString("ui_style", UI_STYLE_OBLIQUE);
     }
 
     /** 当前是否为「倾斜几何」风格。 */
@@ -337,5 +351,40 @@ public final class Prefs {
 
     public void clearEternalBgFailTask() {
         sp.edit().remove("eternal_bg_fail_task").apply();
+    }
+
+    // ============ 通知同步（手机通知 → 手表）============
+
+    /** 通知同步总开关（默认关闭，需用户显式开启并授予通知使用权）。 */
+    public void setNotificationSyncEnabled(boolean on) {
+        sp.edit().putBoolean("notif_sync_enabled", on).apply();
+    }
+
+    public boolean isNotificationSyncEnabled() {
+        return sp.getBoolean("notif_sync_enabled", false);
+    }
+
+    /** 允许转发的 App 白名单（包名集合）。 */
+    public void setNotificationApps(java.util.Set<String> packages) {
+        sp.edit().putStringSet("notif_sync_apps", packages).apply();
+    }
+
+    public java.util.Set<String> getNotificationApps() {
+        java.util.Set<String> def = new java.util.HashSet<>();
+        return sp.getStringSet("notif_sync_apps", def);
+    }
+
+    public boolean isNotificationAppAllowed(String pkg) {
+        if (pkg == null) return false;
+        return getNotificationApps().contains(pkg);
+    }
+
+    /** 应用白名单是否显示系统应用（默认不显示）。 */
+    public void setNotificationShowSystemApps(boolean on) {
+        sp.edit().putBoolean("notif_show_system_apps", on).apply();
+    }
+
+    public boolean isNotificationShowSystemApps() {
+        return sp.getBoolean("notif_show_system_apps", false);
     }
 }

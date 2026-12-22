@@ -36,7 +36,7 @@ import cn.b4qaq.simplefetchdroid.frame.V2Frame;
  * 在 RX(0x5e, notify) / TX(0x5f, write) 特征上收发 SPP V2 帧。
  */
 @SuppressLint("MissingPermission")
-public class BleClient {
+public class BleClient implements Transport {
 
     private static final String TAG = "BleClient";
 
@@ -56,6 +56,10 @@ public class BleClient {
         void onMtu(int mtu);
         /** 收到一帧完整 Data 包（已解密或明文）。 */
         void onData(int channel, int opcode, byte[] payload);
+        /** 收到一帧完整 Data 包（含完整字节通道，用于 Canopus 0x43 等 >15 通道）。默认回落到 onData。 */
+        default void onDataRaw(int rawChannel, int opcode, byte[] payload) {
+            onData(rawChannel & 0xf, opcode, payload);
+        }
         /** 收到 SessionConfig 响应。 */
         void onSessionConfig(int opcode);
         void onError(String stage, String message);
@@ -126,6 +130,9 @@ public class BleClient {
         t.start();
         this.ioHandler = new Handler(t.getLooper());
     }
+
+    @Override public String kind() { return "BLE"; }
+    @Override public BluetoothDevice getDevice() { return gatt != null ? gatt.getDevice() : null; }
 
     public boolean isReady() {
         return adapter != null && adapter.isEnabled();
@@ -627,7 +634,7 @@ public class BleClient {
                 case V2Frame.TYPE_DATA:
                     // 每包 DATA 都回 ACK
                     sendFrame(V2Frame.encodeAck(d.seq));
-                    listener.onData(d.channel, d.opcode, d.data);
+                    listener.onDataRaw(d.rawChannel, d.opcode, d.data);
                     break;
                 case V2Frame.TYPE_ACK:
                 default:

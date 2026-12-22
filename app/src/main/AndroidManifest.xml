@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
     <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="cn.b4qaq.simplefetchdroid"
-    android:versionCode="189"
-    android:versionName="1.5.182">
+    android:versionCode="220"
+    android:versionName="1.5.213">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35" />
 
@@ -41,6 +41,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- Android 11+ 包可见性：读取全部已安装应用用于通知白名单 -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
 
     <application
@@ -60,6 +63,30 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 设备查询页：查看表盘 / 存储空间 -->
+        <activity
+            android:name=".ui.DeviceQueryActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- 设备信息页：名称 / 型号 / 序列号 / AuthKey -->
+        <activity
+            android:name=".ui.DeviceInfoActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- 设备应用/表盘管理页：切换/删除表盘、卸载快应用 -->
+        <activity
+            android:name=".ui.DeviceManageActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- 通知同步管理页：总开关 / 通知使用权 / 应用白名单 -->
+        <activity
+            android:name=".ui.NotificationSyncActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
 
         <!-- 安装快应用 / 表盘页 -->
         <activity
@@ -121,10 +148,39 @@
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden" />
 
+        <!-- 开发者模式：任意文件上传（Eternal UPLOAD_FILE 协议，仅开发者模式可进入） -->
+        <activity
+            android:name=".ui.DevUploadActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- 开发者模式：文件发送到手环 file_drop（CanopusConnect，仅开发者模式可进入） -->
+        <activity
+            android:name=".ui.FileDropActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- 开发者模式：WebSocket 消息上屏 ws_bridge（CanopusConnect，仅开发者模式可进入） -->
+        <activity
+            android:name=".ui.WsBridgeActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
         <!-- 连接保活前台服务：UI 退出后继续处理快应用的 SF 请求 -->
         <service
             android:name=".service.KeepAliveService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <!-- 手机通知监听服务：用户授予通知使用权后，转发白名单 App 通知到手表 -->
+        <service
+            android:name=".service.PhoneNotificationListener"
+            android:label="@string/notif_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>
