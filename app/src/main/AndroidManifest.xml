@@ -64,6 +64,12 @@
             </intent-filter>
         </activity>
 
+        <!-- 小米账号二次验证全屏页（独立 Activity 承载 WebView，避免 Dialog 内黑屏） -->
+        <activity
+            android:name=".misync.MiTwoFactorActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
         <!-- 设备查询页：查看表盘 / 存储空间 -->
         <activity
             android:name=".ui.DeviceQueryActivity"
@@ -182,5 +188,18 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <!-- 设备日志拉取（从设置进入） -->
+        <activity
+            android:name=".ui.DeviceLogActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- 只读分享已拉取的设备日志 -->
+        <provider
+            android:name=".device.DeviceLogFileProvider"
+            android:authorities="${applicationId}.device_logs"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

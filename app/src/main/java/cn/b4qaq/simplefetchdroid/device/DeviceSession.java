@@ -169,6 +169,7 @@ public class DeviceSession implements BleClient.Listener {
         // 管理类查询闩：断开时用 null/空值解除阻塞
         if (removeWatchfaceFuture != null && !removeWatchfaceFuture.isDone()) removeWatchfaceFuture.complete(null);
         if (appListFuture != null && !appListFuture.isDone()) appListFuture.complete(new java.util.ArrayList<>());
+        DeviceLogPull.onDisconnected();
     }
 
     @Override
@@ -184,11 +185,26 @@ public class DeviceSession implements BleClient.Listener {
     @Override
     public void onData(int channel, int opcode, byte[] payload) {
         if (channel != V2Frame.CH_PROTOBUF) {
-            // Mass/Activity 通道：安装期间记录诊断（不影响正常桥接）
-            if (channel == V2Frame.CH_DATA && installDiag.length() < 4000) {
-                installDiag.append("RX CH_DATA op=").append(opcode)
-                        .append(" len=").append(payload.length)
-                        .append(" hex=").append(CryptoUtil.hex(payload)).append('\n');
+            // 手环反向推送的设备日志归档走 CH_DATA(2, MASS)
+            // 与 OronBox L2Packet.fromBytes 一致：writeEnc 的所有通道都需先 AES-CTR 解密
+            if (channel == V2Frame.CH_DATA) {
+                byte[] massPayload = payload;
+                if (opcode == V2Frame.OP_ENCRYPTED && decKey.length == 16) {
+                    try {
+                        massPayload = CryptoUtil.aesCtr(decKey, payload, false);
+                    } catch (Exception e) {
+                        log("CH_DATA 解密失败: " + e.getMessage());
+                        return;
+                    }
+                }
+                DeviceLogPull.onMassPayload(massPayload);
+                if (installDiag.length() < 4000) {
+                    installDiag.append("RX CH_DATA op=").append(opcode)
+                            .append(" len=").append(massPayload.length)
+                            .append(" head=").append(CryptoUtil.hex(
+                                    java.util.Arrays.copyOf(massPayload, Math.min(16, massPayload.length))))
+                            .append('\n');
+                }
             }
             return;
         }
@@ -273,6 +289,17 @@ public class DeviceSession implements BleClient.Listener {
         }
         recordDiag("  -> type=" + p.type + " id=" + p.id + " pf=" + p.payloadField
                 + " payload=" + (p.payload == null ? "null" : hexHead(p.payload)));
+        DeviceLogPull.onRxDiag("t" + p.type + "/id" + p.id + "/pf" + p.payloadField
+                + (p.payload == null ? "" : "/" + hexHead(p.payload)));
+
+        // 设备日志导出应答：与 OronBox XiaomiReportSystem.onWearPacket 一致，
+        // 仅按 System.report_data_result(field51) 识别，不强制 type / packet.id
+        if (p.payloadField == Wear.F_PAYLOAD_SYSTEM && p.payload != null) {
+            int reportStatus = Wear.parseReportDataResultStatus(p.payload);
+            if (reportStatus >= 0) {
+                DeviceLogPull.onReportResult(reportStatus);
+            }
+        }
 
         switch (p.type) {
             case Wear.T_SYSTEM: {
@@ -818,7 +845,7 @@ public class DeviceSession implements BleClient.Listener {
         transport.sendFrame(V2Frame.encodeDataPlain(seqCounter.getAndIncrement(), V2Frame.CH_PROTOBUF, protobuf));
     }
 
-    private void sendEncryptedIfAuthed(byte[] protobuf) {
+    public void sendEncryptedIfAuthed(byte[] protobuf) {
         if (!authed || encKey.length != 16) {
             log("未认证，消息被丢弃");
             return;

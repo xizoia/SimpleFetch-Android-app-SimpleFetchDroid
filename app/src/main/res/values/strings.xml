@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">SimpleFetchDroid</string>
+    <string name="app_name">SF Lite</string>
     <string name="splash_status">应用正在初始化</string>
     <string name="splash_tip">SimpleFetchDroid: 正在预载资源</string>
     <string name="quick_connect">上次设备 · 一键连接</string>
@@ -384,6 +384,7 @@
     <string name="hint_mac">手动输入蓝牙 MAC（AA:BB:CC:DD:EE:FF）</string>
     <string name="connect_by_mac">连接</string>
     <string name="hero_manual_mac_hint">搜索不到设备？点击手动输入MAC蓝牙地址</string>
+    <string name="hero_mi_sync_hint">从小米账号同步 AuthKey</string>
     <string name="manual_mac_title">手动输入 MAC 地址</string>
     <string name="manual_mac_support">输入手环 / 手表的蓝牙 MAC 地址，将直接发起连接</string>
     <string name="manual_mac_hint">AA:BB:CC:DD:EE:FF</string>

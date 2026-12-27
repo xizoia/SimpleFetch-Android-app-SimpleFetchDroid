@@ -48,10 +48,23 @@ public final class Wear {
     public static final int SYS_GET_DEVICE_STATUS = 1;    // System.GetDeviceStatus（电量）
     public static final int SYS_GET_DEVICE_INFO = 2;      // System.GetDeviceInfo
     public static final int SYS_GET_STORAGE_INFO = 62;
+    public static final int SYS_REPORT_DATA = 80;             // System.REPORT_DATA（请求导出设备日志）
+    public static final int SYS_REPORT_DATA_RESULT = 81;      // System.REPORT_DATA_RESULT（导出应答）
     // System oneof payload field
     public static final int F_SYSTEM_DEVICE_STATUS = 2;   // System.device_status
     public static final int F_SYSTEM_DEVICE_INFO = 3;     // System.device_info
     public static final int F_SYSTEM_STORAGE_INFO = 44;   // System.storage_info
+    public static final int F_SYSTEM_REPORT_DATA = 50;    // System.report_data
+    public static final int F_SYSTEM_REPORT_DATA_RESULT = 51; // System.report_data_result
+    // WearPacket oneof payload field
+    public static final int F_PAYLOAD_SYSTEM = 4;         // WearPacket.system
+    // ReportData / ReportData.Result
+    public static final int F_REPORT_DATA_TYPE = 1;
+    public static final int F_REPORT_DATA_STATUS = 2;
+    public static final int REPORT_DATA_TYPE_DEVICE_LOG = 1;
+    public static final int REPORT_DATA_TYPE_DUMP_LOG = 3;
+    public static final int REPORT_DATA_STATUS_SUCCESS = 0;
+    public static final int REPORT_DATA_STATUS_URL_DIRECT = 2;
     // StorageInfo fields
     public static final int F_STORAGE_USED = 1;           // uint64
     public static final int F_STORAGE_TOTAL = 2;          // uint64
@@ -138,6 +151,46 @@ public final class Wear {
     /** 请求快应用安装列表：ThirdpartyApp(id=0)，payload 为空。 */
     public static byte[] buildGetAppList() {
         return wearPacket(T_THIRDPARTY_APP, APP_GET_INSTALLED_LIST, -1, null);
+    }
+
+    /** 请求手环导出设备日志：WearPacket{type=2(SYSTEM), id=80(REPORT_DATA),
+     *  system(field4)=System{report_data(field50)=ReportData{type(field1)=DEVICE_LOG(1)}}}。
+     *  导出数据随后由设备经 CH_DATA(2, 即 MASS) 反向推送。 */
+    public static byte[] buildRequestDeviceLogExport() {
+        byte[] reportData = new ProtoWriter()
+                .writeVarintFieldAlways(F_REPORT_DATA_TYPE, REPORT_DATA_TYPE_DEVICE_LOG)
+                .toBytes();
+        byte[] system = new ProtoWriter()
+                .writeBytesField(F_SYSTEM_REPORT_DATA, reportData)
+                .toBytes();
+        return wearPacket(T_SYSTEM, SYS_REPORT_DATA, F_PAYLOAD_SYSTEM, system);
+    }
+
+    /** 解析 System.report_data_result（ReportData.Result）的 status；非日志类型返回 -1。 */
+    public static int parseReportDataResultStatus(byte[] systemBytes) {
+        if (systemBytes == null) return -1;
+        byte[] result = null;
+        ProtoReader sr = new ProtoReader(systemBytes);
+        while (sr.hasMore()) {
+            int num = sr.readTag();
+            if (num == F_SYSTEM_REPORT_DATA_RESULT && sr.lastWireType == 2) {
+                result = sr.readBytes();
+                break;
+            }
+            sr.skipValue();
+        }
+        if (result == null) return -1;
+        int type = -1, status = -1;
+        ProtoReader r = new ProtoReader(result);
+        while (r.hasMore()) {
+            int num = r.readTag();
+            if (num == F_REPORT_DATA_TYPE && r.lastWireType == 0) type = (int) r.readVarint();
+            else if (num == F_REPORT_DATA_STATUS && r.lastWireType == 0) status = (int) r.readVarint();
+            else r.skipValue();
+        }
+        // System.report_data_result 只用于报告导出结果；部分固件省略 type 字段（默认 0），
+        // 因此只要求存在该子消息即可，不强制 type 值。
+        return status;
     }
 
     /** 已安装表盘列表：WearPacket{type=4, id=0, watch_face(field6)=WatchFace{}}。 */

@@ -184,6 +184,19 @@
                         android:text="@string/hero_manual_mac_hint"
                         android:textColor="@color/md_primary"
                         android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/hero_mi_sync_hint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:paddingTop="6dp"
+                        android:paddingBottom="6dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:text="@string/hero_mi_sync_hint"
+                        android:textColor="@color/md_primary"
+                        android:textSize="12sp" />
                 </LinearLayout>
 
                 <!-- 或让我们继续：上次连接的设备，点击直接重连 -->

@@ -98,6 +98,12 @@ public class SettingsPage {
                 if (onBindRequested != null) onBindRequested.run();
             });
         }
+        // 设备日志拉取入口（与 SF Next 同协议）
+        View deviceLogEntry = root.findViewById(R.id.device_log_entry_card);
+        if (deviceLogEntry != null) {
+            deviceLogEntry.setOnClickListener(v ->
+                    act.startActivity(new Intent(act, DeviceLogActivity.class)));
+        }
 
         // 「应用」：重载主页等页面，使主题/背景设置立即生效（由 MainActivity recreate）
         View applyBtn = root.findViewById(R.id.btn_apply_theme);

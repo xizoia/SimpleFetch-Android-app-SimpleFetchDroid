@@ -211,6 +211,9 @@ public class MainActivity extends BaseActivity implements
     private Button heroScanBtn;
     /** 长条扫描按钮下方的「手动输入 MAC」小字入口。 */
     private TextView heroManualMacHint;
+    /** 「从小米账号同步 AuthKey」小字入口与同步弹窗助手（弹窗存活期间保留回传上下文）。 */
+    private TextView heroMiSyncHint;
+    private MiSyncHelper miSyncHelper;
     private Button heroDisconnectBtn;
     private LinearLayout heroContinue;
     private TextView heroContinueText;
@@ -602,6 +605,7 @@ public class MainActivity extends BaseActivity implements
         heroDisconnected = findViewById(R.id.hero_disconnected);
         heroScanBtn = findViewById(R.id.hero_scan_btn);
         heroManualMacHint = findViewById(R.id.hero_manual_mac_hint);
+        heroMiSyncHint = findViewById(R.id.hero_mi_sync_hint);
         heroDisconnectBtn = findViewById(R.id.hero_disconnect_btn);
         heroContinue = findViewById(R.id.hero_continue);
         heroContinueText = findViewById(R.id.hero_continue_text);
@@ -666,6 +670,11 @@ public class MainActivity extends BaseActivity implements
 
         heroScanBtn.setOnClickListener(v -> openDevicePanel());
         heroManualMacHint.setOnClickListener(v -> showManualMacDialog());
+        // 「从小米账号同步 AuthKey」：登录小米账号拉取绑定设备的 AuthKey 并按 MAC 写入
+        heroMiSyncHint.setOnClickListener(v -> {
+            miSyncHelper = new MiSyncHelper(this);
+            miSyncHelper.show();
+        });
         // 主页「快速绑定到 MingChengAPI 账号」入口：先弹准备确认框，确认后才开始读取。
         // 用户此前在「绑定是否已完成」选了「隐藏该选项」时不再显示，仍可从设置页再次绑定。
         View bindEntryCard = findViewById(R.id.bind_card);
@@ -2313,6 +2322,13 @@ public class MainActivity extends BaseActivity implements
             String key = data.getStringExtra(WebActivity.EXTRA_AUTHKEY);
             if (key != null && !key.isEmpty() && pendingAuthKeyDevice != null) {
                 showUseClipboardKeyDialog(key);
+            }
+            return;
+        }
+        // 小米账号二次验证回传：Cookie 交给同步弹窗续登
+        if (requestCode == MiSyncHelper.REQUEST_TWO_FACTOR) {
+            if (resultCode == RESULT_OK && miSyncHelper != null) {
+                miSyncHelper.onTwoFactorResult(data);
             }
             return;
         }
